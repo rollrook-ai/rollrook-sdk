@@ -354,10 +354,10 @@ export class MarketClient {
                 message = `the market did not accept your sign-in${reason}; run rollrook-plugin login`;
                 break;
             case MarketClient.STATUS_FORBIDDEN:
-                message = `the market does not let your account ${options.action} this${reason}; the publisher belongs to another account or is reserved`;
+                message = server_error ?? `the market does not let your account ${options.action} this; the publisher belongs to another account or is reserved`;
                 break;
             case MarketClient.STATUS_CONFLICT:
-                message = `this version is not newer than the latest one published${reason}; raise version in rollrook-plugin.json`;
+                message = server_error ?? "this version is not newer than the latest one published; raise version in rollrook-plugin.json";
                 break;
             default:
                 message = `the market could not ${options.action} (HTTP ${status})${reason}`;

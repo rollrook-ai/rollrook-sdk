@@ -247,7 +247,7 @@ describe("rollrook-plugin publish", () => {
         await expect(client.publish(new Uint8Array([1]))).rejects.toMatchObject({ status: 409 });
         await expect(client.publish(new Uint8Array([1]))).rejects.toBeInstanceOf(MarketError);
         expect(await Cli.run(["publish", join(scratch, "plugin")])).toBe(Cli.EXIT_FAILURE);
-        expect(captured_output(vi.mocked(console.error))).toContain("not newer than the latest one published");
+        expect(captured_output(vi.mocked(console.error))).toContain("1.2.0 is not newer than 1.2.0");
     });
 
     it("suggests signing in again when the token is refused", async () => {
