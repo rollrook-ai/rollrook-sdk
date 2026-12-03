@@ -17,6 +17,13 @@ export class AssetsApi {
         agy: "A",
     };
 
+    /** The color of each code agent's placeholder mark, near its own. */
+    static readonly map_harness_colors: Record<AgentHarness, string> = {
+        claude: "#d97757",
+        codex: "#1c1c20",
+        agy: "#3b78e7",
+    };
+
     /**
      * @param name - the code agent
      * @returns the URL of its mark, a PNG in its colors
@@ -26,8 +33,8 @@ export class AssetsApi {
             return `${AssetsApi.SCHEME}harness/${name}.png`;
         }
         return AssetsApi.data_url(
-            `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 16 16"><circle cx="8" cy="8" r="7.5" fill="#3a3a3c"/>`
-            + `<text x="8" y="11.4" font-family="-apple-system,sans-serif" font-size="9.5" font-weight="600" fill="#f5f5f7" text-anchor="middle">${AssetsApi.map_harness_letters[name]}</text></svg>`,
+            `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 16 16"><rect width="16" height="16" fill="${AssetsApi.map_harness_colors[name]}"/>`
+            + `<text x="8" y="11.4" font-family="-apple-system,sans-serif" font-size="9.5" font-weight="600" fill="#ffffff" text-anchor="middle">${AssetsApi.map_harness_letters[name]}</text></svg>`,
         );
     }
 
