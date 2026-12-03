@@ -23,30 +23,30 @@ export class MockSamples {
     }
 
     private static readonly LIGHT_COLORS: JsonObject = {
-        background: "#f5f6f8",
-        surface: "#ffffff",
-        sidebar: "#eceef2",
-        text: "#1d1d1f",
+        background: "#e7e9ee",
+        surface: "rgba(255, 255, 255, 0.75)",
+        sidebar: "#edeff3",
+        text: "rgba(0, 0, 0, 0.85)",
         secondaryText: "rgba(0, 0, 0, 0.5)",
         tertiaryText: "rgba(0, 0, 0, 0.26)",
         separator: "rgba(26, 34, 51, 0.09)",
-        accent: "#1d1d1f",
+        accent: "#1c1c20",
         onAccent: "#ffffff",
-        caution: "#d70015",
+        caution: "#1c1c20",
         segment: "rgb(158, 18, 18)",
     };
 
     private static readonly DARK_COLORS: JsonObject = {
-        background: "#1b1c1f",
-        surface: "#26272b",
-        sidebar: "#202124",
-        text: "#f5f5f7",
+        background: "#111318",
+        surface: "rgba(200, 210, 230, 0.05)",
+        sidebar: "#0d0f13",
+        text: "rgba(255, 255, 255, 0.85)",
         secondaryText: "rgba(255, 255, 255, 0.55)",
         tertiaryText: "rgba(255, 255, 255, 0.25)",
         separator: "rgba(200, 210, 230, 0.08)",
-        accent: "#f5f5f7",
-        onAccent: "#1c1c1e",
-        caution: "#ff453a",
+        accent: "#ffffff",
+        onAccent: "#1c1c20",
+        caution: "#ffffff",
         segment: "rgb(255, 199, 31)",
     };
 

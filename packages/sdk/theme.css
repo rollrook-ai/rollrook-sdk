@@ -57,7 +57,7 @@ small,
 
 .rr-tertiary { color: var(--rr-tertiary-text, GrayText); }
 
-.rr-caution { color: var(--rr-caution, #d70015); }
+.rr-caution { color: var(--rr-caution, CanvasText); }
 
 a {
     color: var(--rr-accent, LinkText);
@@ -181,7 +181,7 @@ button.rr-plain:hover,
 button.rr-destructive,
 button.rr-destructive:hover,
 .rr-button.rr-destructive,
-.rr-button.rr-destructive:hover { color: var(--rr-caution, #d70015); }
+.rr-button.rr-destructive:hover { color: var(--rr-caution, CanvasText); }
 
 input:not([type="checkbox"], [type="radio"], [type="range"]),
 textarea,
@@ -318,7 +318,7 @@ html[data-rr-high-contrast] {
     transition: width 400ms var(--rr-ease);
 }
 
-.rr-meter.rr-caution > span { background: var(--rr-caution, #d70015); }
+.rr-meter.rr-caution > span { background: var(--rr-caution, CanvasText); }
 
 .rr-sidebar { background: var(--rr-sidebar, Canvas); }
 
