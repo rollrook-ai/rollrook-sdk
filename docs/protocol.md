@@ -88,6 +88,8 @@ The assistant sees each tool as `<prefix>_<name>`, the prefix the last part of t
 
 A view's page is served from `rollrook-plugin://<id>/`, so relative links and module scripts work and nothing else on disk is reachable; RollRook's shared pictures are served from `rollrook-asset://` (below). Each plugin has its own website data store, shared by its views, so one plugin's `localStorage` and cookies are not another's. A content security policy lets pages reach the network only where their `net:` permissions reach, and never load scripts from it: every line of a plugin's code ships in its package, which is what the market checks. A page's own requests are subject to the server's CORS rules, its origin `rollrook-plugin://<id>`; `net.fetch` goes through RollRook instead, for servers that do not allow that origin.
 
+A dock or sidebar view's page may take the whole screen with the Fullscreen API (`element.requestFullscreen()` after a click or a key, `document.exitFullscreen()`, and Escape); `document.fullscreenEnabled` is false in the other slots and in an older RollRook. A file field (`<input type="file">`) opens an open panel attached to the stage, and the page reads only the files the user picks; dropping files on the page works too.
+
 A view is one page in one place: the stage on each display has its own dock, strip and footbar, so a footbar view on two displays runs twice, each instance with its own `instanceId`. Instances of a plugin share its storage, files and settings, and reach one another with `plugin.broadcast`. A view's page stays loaded while it is hidden, as when its tab is not the one shown; `visibility` says when it shows.
 
 ## The bridge (protocol 1)
@@ -97,6 +99,8 @@ The page calls RollRook through a `WKScriptMessageHandlerWithReply` named `rollr
 ```js
 const result = await window.webkit.messageHandlers.rollrook.postMessage({ method: "storage.get", params: { key: "streak" } });
 ```
+
+Only the page's own main frame, served from `rollrook-plugin://<id>/`, may call: WebKit gives the handler to every frame of the page, so a call from a frame inside it (a sandboxed `srcdoc` frame showing generated content, or a site shown under a `net:` permission) is refused with `permission:`. Show content the plugin did not write in such a frame, `sandbox="allow-scripts"` without `allow-same-origin`: it then reaches neither the bridge nor the page.
 
 The promise resolves with the method's result, always a JSON object, or rejects with an error whose message begins with a code: `permission:` (not granted), `invalid:` (bad parameters), `unknown:` (no such method), `failed:` (it could not be done).
 

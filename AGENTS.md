@@ -151,6 +151,8 @@ Events: `theme`, `visibility` (`{ is_shown }`; pause timers and polling while hi
 
 Fields are snake_case in the SDK even where the wire uses camelCase. Errors are all `RollRookError` with a `code`: `PermissionError`, `InvalidParamsError`, `UnknownMethodError` (the RollRook is older than the call), `FailedError`, and `BridgeUnavailableError` (not inside RollRook and no mock host). Catch them where the user can act on them.
 
+Dock and sidebar pages may go full screen with `element.requestFullscreen()` (check `document.fullscreenEnabled`), and `<input type="file">` opens an open panel. Only the page's main frame reaches the bridge: show generated or untrusted HTML in an `<iframe sandbox="allow-scripts">` (never with `allow-same-origin`), which then reaches neither the bridge nor the page.
+
 A footbar view on two displays runs twice, each with its own `instance_id`; instances share storage, files and settings. A view stays loaded while hidden.
 
 ## Look and feel
