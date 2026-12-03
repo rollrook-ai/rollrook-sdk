@@ -127,13 +127,17 @@ describe("Bridge", () => {
         expect(AudioApi.level_key({ kind: "app", bundle_id: "com.apple.Music" })).toBe("app:com.apple.Music");
     });
 
-    it("sends a page's context under its wire name", async () => {
-        const list_messages = install_handler(async () => ({}));
+    it("sends a page's context and a PDF export under their wire names", async () => {
+        const list_messages = install_handler(async (message: unknown) => (
+            Reflect.get(message as object, "method") === "ui.exportPDF" ? { isSaved: true } : {}
+        ));
         await ui.context("Quarterly review", "Deck d1, slide 2 of 9.");
         await ui.context(undefined);
+        await expect(ui.export_pdf({ file_name: "Quarterly review", width: 960, height: 540 })).resolves.toBe(true);
         expect(list_messages).toEqual([
             { method: "ui.context", params: { title: "Quarterly review", detail: "Deck d1, slide 2 of 9." } },
             { method: "ui.context", params: { title: null } },
+            { method: "ui.exportPDF", params: { fileName: "Quarterly review", width: 960, height: 540 } },
         ]);
     });
 

@@ -127,6 +127,7 @@ import { agents, assets, assistant, audio, calendar, context, events, files, net
 | `ui.height(points)` | a settings view's height, or the popover's | |
 | `ui.open_view(view_id)` | shows a dock or sidebar view | |
 | `ui.context(title \| undefined, detail?)` | tells the assistant in the dock what a sidebar page shows: a chip with `title`, and `detail` (its ids for your tools) under each request | |
+| `ui.export_pdf({ file_name, width, height })` | asks where to save, then prints the page's `@media print` layout into a vector PDF, pages `width` × `height` points; `false` when cancelled | |
 | `ui.popover(view_id)` / `ui.close_popover()` | opens a popover view anchored to this view, closes it | |
 | `ui.open_settings("plugin" \| "code_agents")` | opens Settings at the plugin or the code agent accounts | |
 | `system.open_url(url)` | opens an http(s) page in the user's browser | |

@@ -1,5 +1,6 @@
 import { Bridge } from "./bridge.js";
 import type { SettingsPane } from "./types.js";
+import { Wire } from "./wire.js";
 
 /** RollRook's own surfaces around the plugin's views. */
 export class UiApi {
@@ -65,6 +66,24 @@ export class UiApi {
      */
     async context(title: string | undefined, detail = ""): Promise<void> {
         await Bridge.call("ui.context", title === undefined ? { title: null } : { title, detail });
+    }
+
+    /**
+     * Ask the user where to save a PDF, then print the page into it as its
+     * `@media print` styles lay it out, backgrounds included, each page the
+     * size given; text and drawings stay vector. Lay out what to print
+     * before calling, one `break-after: page` sheet per page.
+     *
+     * @param options - the suggested file name and each page's size in points, 72 to 4000
+     * @returns whether it was saved; false when the user cancelled
+     */
+    async export_pdf(options: { file_name: string; width: number; height: number }): Promise<boolean> {
+        const record = Wire.record(await Bridge.call("ui.exportPDF", {
+            fileName: options.file_name,
+            width: options.width,
+            height: options.height,
+        }), "ui.exportPDF reply");
+        return record["isSaved"] === true;
     }
 
     /**

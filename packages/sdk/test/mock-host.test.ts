@@ -263,6 +263,7 @@ describe("MockHost", () => {
         await expect(ui.context("x".repeat(81))).rejects.toThrow(InvalidParamsError);
         await ui.context(undefined);
         expect(host?.page_context_shown).toBeUndefined();
+        await expect(ui.export_pdf({ file_name: "Deck", width: 10, height: 540 })).rejects.toThrow(InvalidParamsError);
     });
 
     it("opens a view at the state a tool's result offered", () => {

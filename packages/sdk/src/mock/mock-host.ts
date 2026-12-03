@@ -114,6 +114,11 @@ export class MockHost {
 
     static readonly CONTEXT_DETAIL_MAX = 2000;
 
+    /** The smallest and largest page side `ui.exportPDF` takes, in points. */
+    static readonly PDF_SIDE_MIN = 72;
+
+    static readonly PDF_SIDE_MAX = 4000;
+
     /** The largest a popover or settings view may be. */
     static readonly VIEW_MAX_SIZE = 800;
 
@@ -441,6 +446,8 @@ export class MockHost {
                 return this.open_view(params);
             case "ui.context":
                 return this.page_context(params);
+            case "ui.exportPDF":
+                return this.export_pdf(params);
             case "ui.popover":
                 return this.open_popover(params);
             case "ui.closePopover":
@@ -920,6 +927,22 @@ export class MockHost {
         }
         this.shown_context = { title: title.trim(), detail: detail.trim() };
         return {};
+    }
+
+    private export_pdf(params: Record<string, unknown>): JsonValue {
+        if (this.view.slot !== "dock" && this.view.slot !== "sidebar") {
+            throw new Error("invalid: ui.exportPDF is for a dock or sidebar view's page");
+        }
+        const width = MockHost.number_param(params, "width");
+        const height = MockHost.number_param(params, "height");
+        if (width < MockHost.PDF_SIDE_MIN || width > MockHost.PDF_SIDE_MAX || height < MockHost.PDF_SIDE_MIN || height > MockHost.PDF_SIDE_MAX) {
+            throw new Error(`invalid: ui.exportPDF takes a page width and height of ${MockHost.PDF_SIDE_MIN} to ${MockHost.PDF_SIDE_MAX} points`);
+        }
+        this.toolbar?.toast("RollRook would ask where to save the PDF; the browser's print dialog stands in");
+        if (this.toolbar !== undefined && typeof window.print === "function") {
+            window.print();
+        }
+        return { isSaved: true };
     }
 
     private open_view(params: Record<string, unknown>): JsonValue {
