@@ -115,20 +115,20 @@ export class MockSamples {
             {
                 harness: "claude",
                 signedInAs: "dev@example.com",
-                plan: "Max",
+                plan: "max",
                 isDefault: true,
                 error: null,
                 fetchedAt: fetched_at,
-                limits: [limit("session", "Session", drift(42, 0.7), at(3)), limit("week", "Week", drift(67, 0.05), at(80))],
+                limits: [limit("5h", "5h", drift(42, 0.7), at(3)), limit("7d", "7d", drift(67, 0.05), at(80))],
             },
             {
                 harness: "codex",
                 signedInAs: "dev@example.com",
-                plan: "Pro",
+                plan: "pro",
                 isDefault: true,
                 error: null,
                 fetchedAt: fetched_at,
-                limits: [limit("5h", "5 hours", drift(12, 0.4), at(4)), limit("week", "Week", drift(31, 0.03), null)],
+                limits: [limit("5h", "5h", drift(12, 0.4), at(4)), limit("7d", "7d", drift(31, 0.03), null)],
             },
             {
                 harness: "agy",
@@ -137,7 +137,7 @@ export class MockSamples {
                 isDefault: true,
                 error: null,
                 fetchedAt: fetched_at,
-                limits: [limit("daily", "Daily", drift(88, 0.1), at(9))],
+                limits: [limit("1d", "1d", 100, at(9))],
             },
         ];
     }
