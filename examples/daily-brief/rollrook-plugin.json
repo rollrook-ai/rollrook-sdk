@@ -2,7 +2,7 @@
   "id": "example.daily-brief",
   "name": "Daily Brief",
   "version": "0.1.0",
-  "description": "Asks Raven to sum up your code agents and plan limits.",
+  "description": "Asks the assistant to sum up your code agents and plan limits.",
   "publisher": "example",
   "views": [
     {
