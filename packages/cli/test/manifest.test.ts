@@ -68,7 +68,6 @@ describe("ManifestValidator", () => {
         ["agents.write"],
         ["net:"],
         ["net:https://api.github.com"],
-        ["net:*"],
         ["net:API.github.com"],
         ["net:localhost"],
         ["net:*.com"],
@@ -82,8 +81,8 @@ describe("ManifestValidator", () => {
         expect(errors_of({})).toEqual(["id", "name", "version", "main"]);
     });
 
-    it("accepts audio and video permissions", () => {
-        expect(errors_of({ ...VALID, permissions: ["audio", "video"] })).toEqual([]);
+    it("accepts audio, video and any site", () => {
+        expect(errors_of({ ...VALID, permissions: ["audio", "video", "net:*"] })).toEqual([]);
     });
 
     it("reads the older main as one dock view", () => {
@@ -195,6 +194,32 @@ describe("ManifestValidator", () => {
                 views: [{ id: "a", slot: "dock", entry: "a.html", width: 100 }],
             });
             expect(report.list_problems).toEqual([expect.objectContaining({ field: "views[0].width", severity: "warning" })]);
+        });
+        it("takes one settings view with a height, 320 by default", () => {
+            const report = ManifestValidator.check({
+                ...VIEWS_MANIFEST,
+                views: [...VIEWS_MANIFEST.views, { id: "prefs", slot: "settings", entry: "prefs.html" }],
+            });
+            expect(report.list_problems).toEqual([]);
+            expect(report.manifest?.list_views.at(-1)?.height).toBe(320);
+        });
+
+        it("refuses two settings views, a bad height, and a plugin with only popover and settings views", () => {
+            expect(errors_of({
+                ...VIEWS_MANIFEST,
+                views: [
+                    { id: "a", slot: "dock", entry: "a.html" },
+                    { id: "b", slot: "settings", entry: "b.html", height: 900 },
+                    { id: "c", slot: "settings", entry: "c.html" },
+                ],
+            })).toEqual(["views[1].height", "views"]);
+            expect(errors_of({
+                ...VIEWS_MANIFEST,
+                views: [
+                    { id: "b", slot: "settings", entry: "b.html" },
+                    { id: "p", slot: "popover", entry: "p.html", width: 10, height: 10 },
+                ],
+            })).toEqual(["views"]);
         });
     });
 

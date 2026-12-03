@@ -164,6 +164,113 @@ export class MockSamples {
         reverbMix: 0,
     };
 
+    /** The most cities `system.searchCities` returns. */
+    static readonly CITY_RESULT_LIMIT = 8;
+
+    /** Cities the mock's `system.searchCities` knows beyond those time zones are named after, in wire form. */
+    static readonly LIST_CITIES: readonly JsonObject[] = [
+        { name: "Amsterdam", timeZoneId: "Europe/Amsterdam" },
+        { name: "Athens", timeZoneId: "Europe/Athens" },
+        { name: "Auckland", timeZoneId: "Pacific/Auckland" },
+        { name: "Austin", timeZoneId: "America/Chicago" },
+        { name: "Bangalore", timeZoneId: "Asia/Kolkata" },
+        { name: "Bangkok", timeZoneId: "Asia/Bangkok" },
+        { name: "Barcelona", timeZoneId: "Europe/Madrid" },
+        { name: "Beijing", timeZoneId: "Asia/Shanghai" },
+        { name: "Berlin", timeZoneId: "Europe/Berlin" },
+        { name: "Boston", timeZoneId: "America/New_York" },
+        { name: "Buenos Aires", timeZoneId: "America/Argentina/Buenos_Aires" },
+        { name: "Cairo", timeZoneId: "Africa/Cairo" },
+        { name: "Cape Town", timeZoneId: "Africa/Johannesburg" },
+        { name: "Chengdu", timeZoneId: "Asia/Shanghai" },
+        { name: "Chicago", timeZoneId: "America/Chicago" },
+        { name: "Copenhagen", timeZoneId: "Europe/Copenhagen" },
+        { name: "Delhi", timeZoneId: "Asia/Kolkata" },
+        { name: "Denver", timeZoneId: "America/Denver" },
+        { name: "Dubai", timeZoneId: "Asia/Dubai" },
+        { name: "Dublin", timeZoneId: "Europe/Dublin" },
+        { name: "Hangzhou", timeZoneId: "Asia/Shanghai" },
+        { name: "Helsinki", timeZoneId: "Europe/Helsinki" },
+        { name: "Ho Chi Minh City", timeZoneId: "Asia/Ho_Chi_Minh" },
+        { name: "Hong Kong", timeZoneId: "Asia/Hong_Kong" },
+        { name: "Honolulu", timeZoneId: "Pacific/Honolulu" },
+        { name: "Istanbul", timeZoneId: "Europe/Istanbul" },
+        { name: "Jakarta", timeZoneId: "Asia/Jakarta" },
+        { name: "Kuala Lumpur", timeZoneId: "Asia/Kuala_Lumpur" },
+        { name: "Lagos", timeZoneId: "Africa/Lagos" },
+        { name: "Lisbon", timeZoneId: "Europe/Lisbon" },
+        { name: "London", timeZoneId: "Europe/London" },
+        { name: "Los Angeles", timeZoneId: "America/Los_Angeles" },
+        { name: "Madrid", timeZoneId: "Europe/Madrid" },
+        { name: "Manila", timeZoneId: "Asia/Manila" },
+        { name: "Melbourne", timeZoneId: "Australia/Melbourne" },
+        { name: "Mexico City", timeZoneId: "America/Mexico_City" },
+        { name: "Miami", timeZoneId: "America/New_York" },
+        { name: "Milan", timeZoneId: "Europe/Rome" },
+        { name: "Montreal", timeZoneId: "America/Toronto" },
+        { name: "Moscow", timeZoneId: "Europe/Moscow" },
+        { name: "Mumbai", timeZoneId: "Asia/Kolkata" },
+        { name: "Munich", timeZoneId: "Europe/Berlin" },
+        { name: "Nairobi", timeZoneId: "Africa/Nairobi" },
+        { name: "New York", timeZoneId: "America/New_York" },
+        { name: "Osaka", timeZoneId: "Asia/Tokyo" },
+        { name: "Oslo", timeZoneId: "Europe/Oslo" },
+        { name: "Paris", timeZoneId: "Europe/Paris" },
+        { name: "Prague", timeZoneId: "Europe/Prague" },
+        { name: "Rome", timeZoneId: "Europe/Rome" },
+        { name: "San Francisco", timeZoneId: "America/Los_Angeles" },
+        { name: "São Paulo", timeZoneId: "America/Sao_Paulo" },
+        { name: "Seattle", timeZoneId: "America/Los_Angeles" },
+        { name: "Seoul", timeZoneId: "Asia/Seoul" },
+        { name: "Shanghai", timeZoneId: "Asia/Shanghai" },
+        { name: "Shenzhen", timeZoneId: "Asia/Shanghai" },
+        { name: "Singapore", timeZoneId: "Asia/Singapore" },
+        { name: "Stockholm", timeZoneId: "Europe/Stockholm" },
+        { name: "Sydney", timeZoneId: "Australia/Sydney" },
+        { name: "Taipei", timeZoneId: "Asia/Taipei" },
+        { name: "Tel Aviv", timeZoneId: "Asia/Jerusalem" },
+        { name: "Tokyo", timeZoneId: "Asia/Tokyo" },
+        { name: "Toronto", timeZoneId: "America/Toronto" },
+        { name: "Vancouver", timeZoneId: "America/Vancouver" },
+        { name: "Vienna", timeZoneId: "Europe/Vienna" },
+        { name: "Warsaw", timeZoneId: "Europe/Warsaw" },
+        { name: "Washington", timeZoneId: "America/New_York" },
+        { name: "Zurich", timeZoneId: "Europe/Zurich" },
+    ];
+
+    /**
+     * Search cities by name, as `system.searchCities` does on a Mac without
+     * Apple Maps: a bundled list and the cities time zones are named after,
+     * those whose name starts with the query first.
+     *
+     * @param query - what the user typed
+     * @returns up to 8 cities in wire form
+     */
+    static search_cities(query: string): JsonObject[] {
+        const wanted = query.trim().toLowerCase();
+        if (wanted === "") {
+            return [];
+        }
+        const list_zone_cities: JsonObject[] = typeof Intl.supportedValuesOf === "function"
+            ? Intl.supportedValuesOf("timeZone")
+                .filter((zone: string) => zone.includes("/"))
+                .map((zone: string) => ({ name: (zone.split("/").at(-1) ?? zone).replaceAll("_", " "), timeZoneId: zone }))
+            : [];
+        const set_seen = new Set<string>();
+        const list_matches: JsonObject[] = [];
+        for (const city of [...MockSamples.LIST_CITIES, ...list_zone_cities]) {
+            const name = String(city["name"]);
+            if (!set_seen.has(name) && name.toLowerCase().includes(wanted)) {
+                set_seen.add(name);
+                list_matches.push(city);
+            }
+        }
+        const is_prefixed = (city: JsonObject): number => Number(String(city["name"]).toLowerCase().startsWith(wanted));
+        return list_matches
+            .sort((a: JsonObject, b: JsonObject) => is_prefixed(b) - is_prefixed(a))
+            .slice(0, MockSamples.CITY_RESULT_LIMIT);
+    }
+
     /**
      * The canned answer Raven gives in the mock.
      *

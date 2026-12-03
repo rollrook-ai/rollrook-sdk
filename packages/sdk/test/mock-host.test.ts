@@ -12,6 +12,7 @@ import {
     raven,
     settings,
     storage,
+    system,
     theme,
     ui,
     usage,
@@ -25,6 +26,7 @@ const MANIFEST = {
     views: [
         { id: "panel", slot: "dock", entry: "index.html" },
         { id: "pick", slot: "popover", entry: "pick.html", width: 300, height: 360 },
+        { id: "prefs", slot: "settings", entry: "prefs.html", height: 280 },
     ],
     settings: [
         { key: "minutes", type: "number", title: "Minutes", default: 25 },
@@ -177,6 +179,17 @@ describe("MockHost", () => {
         });
         await audio.meters(false);
         expect(levels).toBe(3);
+    });
+
+    it("opens the settings view as a sheet and searches cities", async () => {
+        await ui.open_settings("plugin");
+        const sheet = [...document.querySelectorAll("rollrook-mock-popover")].at(-1);
+        expect(sheet?.shadowRoot?.querySelector("iframe")?.src).toContain("rr-view=prefs");
+        expect(sheet?.shadowRoot?.querySelector<HTMLElement>(".panel")?.style.height).toBe("280px");
+        await expect(ui.height(200)).rejects.toBeInstanceOf(InvalidParamsError);
+        const list_cities = await system.search_cities("lon");
+        expect(list_cities[0]).toEqual({ name: "London", time_zone_id: "Europe/London" });
+        expect(list_cities.length).toBeLessThanOrEqual(8);
     });
 
     it("switches theme and tells the page", async () => {

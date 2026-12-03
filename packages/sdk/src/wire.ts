@@ -7,6 +7,7 @@ import type {
     AudioTarget,
     AudioTrack,
     AudioTracksChange,
+    City,
     FetchResponse,
     FileEntry,
     JsonObject,
@@ -228,7 +229,7 @@ export class Wire {
     }
 
     /** The slots a view may show in. */
-    static readonly LIST_SLOTS: readonly ViewSlot[] = ["dock", "sidebar", "footbar", "popover"];
+    static readonly LIST_SLOTS: readonly ViewSlot[] = ["dock", "sidebar", "footbar", "popover", "settings"];
 
     /** The code agents RollRook knows. */
     static readonly LIST_HARNESSES: readonly AgentHarness[] = ["claude", "codex", "agy"];
@@ -514,6 +515,21 @@ export class Wire {
                 };
             }),
         };
+    }
+
+    /**
+     * @param raw - the reply to `system.searchCities`
+     * @returns the cities
+     */
+    static cities(raw: unknown): City[] {
+        const record = Wire.record(raw, "system.searchCities reply");
+        return Wire.array(record, "cities", "system.searchCities reply").map((item: unknown) => {
+            const city = Wire.record(item, "city");
+            return {
+                name: Wire.string(city, "name", "city"),
+                time_zone_id: Wire.string(city, "timeZoneId", "city"),
+            };
+        });
     }
 
     /**

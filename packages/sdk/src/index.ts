@@ -53,6 +53,7 @@ export type {
     AudioTarget,
     AudioTrack,
     AudioTracksChange,
+    City,
     EventMap,
     EventName,
     FetchRequest,

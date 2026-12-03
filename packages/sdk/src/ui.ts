@@ -46,6 +46,15 @@ export class UiApi {
     }
 
     /**
+     * Set the height of a settings view, or of the popover this page is.
+     *
+     * @param height - the height in points, from 1 to 800
+     */
+    async height(height: number): Promise<void> {
+        await Bridge.call("ui.height", { height });
+    }
+
+    /**
      * Show one of the plugin's dock or sidebar views.
      *
      * @param view_id - the view's id in the manifest
@@ -71,7 +80,7 @@ export class UiApi {
     /**
      * Open RollRook's Settings.
      *
-     * @param pane - the plugin's own settings, or the code agent accounts
+     * @param pane - the plugin's own settings (its declared settings and its settings view), or the code agent accounts
      */
     async open_settings(pane: SettingsPane): Promise<void> {
         await Bridge.call("ui.openSettings", { pane: UiApi.map_pane_names[pane] });

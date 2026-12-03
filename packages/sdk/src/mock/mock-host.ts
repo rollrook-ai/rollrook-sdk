@@ -92,6 +92,18 @@ export class MockHost {
     /** The message a popover frame posts to its opener to close. */
     static readonly CLOSE_POPOVER_MESSAGE = "rollrook-mock/close-popover";
 
+    /** The message a popover or settings view in a frame sends its opener to change its height. */
+    static readonly HEIGHT_MESSAGE = "rollrook-mock/height";
+
+    /** A settings view's height when its manifest gives none. */
+    static readonly SETTINGS_DEFAULT_HEIGHT = 320;
+
+    /** The width of the sheet a settings view shows in, as Settings' pane. */
+    static readonly SETTINGS_SHEET_WIDTH = 520;
+
+    /** The largest a popover or settings view may be. */
+    static readonly VIEW_MAX_SIZE = 800;
+
     private readonly plugin_id: string;
     private readonly plugin_version: string;
     private readonly app_version: string;
@@ -141,6 +153,9 @@ export class MockHost {
             ? new MockToolbar({
                 on_toggle_theme: () => this.toggle_theme(),
                 on_toggle_contrast: () => this.toggle_contrast(),
+                on_open_settings: this.list_views.some((view: MockView) => view.slot === "settings")
+                    ? () => this.open_settings_view()
+                    : undefined,
                 on_toggle_visibility: () => this.show(!this.is_shown),
             })
             : undefined;
@@ -279,6 +294,10 @@ export class MockHost {
             case "ui.caption":
                 this.toolbar?.toast(typeof params["text"] === "string" ? `Caption: ${params["text"]}` : "Caption cleared");
                 return {};
+            case "ui.height":
+                return this.ui_height(params);
+            case "system.searchCities":
+                return this.search_cities(params);
             case "ui.width":
                 return this.ui_width(params);
             case "ui.openView":
@@ -416,8 +435,18 @@ export class MockHost {
     }
 
     private receive_window_message(event: MessageEvent): void {
-        if (event.origin === location.origin && event.data === MockHost.CLOSE_POPOVER_MESSAGE) {
+        if (event.origin !== location.origin) {
+            return;
+        }
+        if (event.data === MockHost.CLOSE_POPOVER_MESSAGE) {
             this.close_popover();
+        } else if (
+            Wire.is_record(event.data)
+            && event.data["type"] === MockHost.HEIGHT_MESSAGE
+            && typeof event.data["height"] === "number"
+            && this.popover !== undefined
+        ) {
+            MockToolbar.resize_popover(this.popover, event.data["height"]);
         }
     }
 
@@ -450,7 +479,7 @@ export class MockHost {
                 continue;
             }
             const pattern = permission.slice("net:".length);
-            if (pattern === host) {
+            if (pattern === "*" || pattern === host) {
                 return true;
             }
             if (pattern.startsWith("*.") && host.endsWith(pattern.slice(1))) {
@@ -643,8 +672,49 @@ export class MockHost {
             width: view.width ?? MockToolbar.POPOVER_DEFAULT_SIZE,
             height: view.height ?? MockToolbar.POPOVER_DEFAULT_SIZE,
             on_dismiss: () => this.close_popover(),
+            is_sheet: false,
         });
         return {};
+    }
+
+    private open_settings_view(): boolean {
+        const view = this.list_views.find((candidate: MockView) => candidate.slot === "settings");
+        if (view === undefined) {
+            return false;
+        }
+        this.close_popover();
+        const url = new URL(view.entry, location.href);
+        url.searchParams.set(MockHost.VIEW_PARAMETER, view.id);
+        this.popover = MockToolbar.popover({
+            url: url.href,
+            width: MockHost.SETTINGS_SHEET_WIDTH,
+            height: view.height ?? MockHost.SETTINGS_DEFAULT_HEIGHT,
+            on_dismiss: () => this.close_popover(),
+            is_sheet: true,
+        });
+        return true;
+    }
+
+    private ui_height(params: Record<string, unknown>): JsonValue {
+        const height = MockHost.number_param(params, "height");
+        if (height < 1 || height > MockHost.VIEW_MAX_SIZE) {
+            throw new Error(`invalid: a height is from 1 to ${MockHost.VIEW_MAX_SIZE} points`);
+        }
+        if (this.view.slot !== "popover" && this.view.slot !== "settings") {
+            throw new Error("invalid: only a popover or a settings view sets its height");
+        }
+        if (window.parent !== window) {
+            window.parent.postMessage({ type: MockHost.HEIGHT_MESSAGE, height }, location.origin);
+        }
+        return {};
+    }
+
+    private search_cities(params: Record<string, unknown>): JsonValue {
+        const query = params["query"];
+        if (typeof query !== "string") {
+            throw new Error("invalid: query is a string");
+        }
+        return { cities: MockSamples.search_cities(query) };
     }
 
     private request_close_popover(): void {
@@ -667,6 +737,9 @@ export class MockHost {
         const pane = params["pane"];
         if (pane !== "plugin" && pane !== "codeAgents") {
             throw new Error("invalid: pane is plugin or codeAgents");
+        }
+        if (pane === "plugin" && window.parent === window && this.open_settings_view()) {
+            return {};
         }
         this.toolbar?.toast(pane === "plugin" ? "RollRook would open this plugin's settings" : "RollRook would open the code agent accounts");
         return {};
@@ -975,7 +1048,7 @@ export class MockHost {
         return list_views.find((view: MockView) => view.id === wanted_id)
             ?? list_views.find((view: MockView) => view.entry.split("/").at(-1) === page_name && view.slot !== "popover")
             ?? list_views.find((view: MockView) => view.entry.split("/").at(-1) === page_name)
-            ?? list_views.find((view: MockView) => view.slot !== "popover")
+            ?? list_views.find((view: MockView) => view.slot !== "popover" && view.slot !== "settings")
             ?? {
                 id: "main",
                 slot: "dock",

@@ -35,7 +35,7 @@ export interface Theme {
 }
 
 /** Where a view shows in RollRook's stage. */
-export type ViewSlot = "dock" | "sidebar" | "footbar" | "popover";
+export type ViewSlot = "dock" | "sidebar" | "footbar" | "popover" | "settings";
 
 /** What RollRook tells a view about itself and the app it runs in. */
 export interface PluginContext {
@@ -242,6 +242,13 @@ export interface AudioTracksChange {
 /** The `audio.levels` event, about 30 times a second while meters are on. */
 export interface AudioLevels {
     list_levels: AudioLevel[];
+}
+
+/** A city `system.search_cities` found, with the time zone it keeps. */
+export interface City {
+    name: string;
+    /** The zone's identifier, such as `Asia/Shanghai`. */
+    time_zone_id: string;
 }
 
 /** The events RollRook delivers, by name, with their payloads. */

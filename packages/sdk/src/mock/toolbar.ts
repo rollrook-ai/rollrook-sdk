@@ -2,6 +2,8 @@
 export interface MockToolbarActions {
     on_toggle_theme: () => void;
     on_toggle_contrast: () => void;
+    /** Opens the plugin's settings view; undefined when it has none. */
+    on_open_settings: (() => void) | undefined;
     on_toggle_visibility: () => void;
 }
 
@@ -13,6 +15,8 @@ export interface MockPopoverOptions {
     height: number;
     /** Called when the user clicks outside the popover or presses Escape. */
     on_dismiss: () => void;
+    /** Whether it is a settings view, shown as a sheet in the middle rather than under the toolbar. */
+    is_sheet: boolean;
 }
 
 /**
@@ -54,15 +58,24 @@ export class MockToolbar {
     z-index: 2147483647;
     overflow: hidden;
     border-radius: 12px;
-    background: var(--rr-surface, #fff);
+    background: var(--rr-background, #fff);
     border: 0.5px solid var(--rr-separator, rgba(0, 0, 0, 0.1));
+    transition-property: opacity, transform, height;
     box-shadow: 0 12px 40px rgba(0, 0, 0, 0.22), 0 2px 6px rgba(0, 0, 0, 0.1);
     opacity: 0;
     transform: translateY(-4px) scale(0.97);
     transform-origin: top right;
     transition: opacity ${MockToolbar.POPOVER_FADE_MS}ms ease, transform ${MockToolbar.POPOVER_FADE_MS}ms ease;
 }
+.panel.sheet {
+    top: 50%;
+    right: auto;
+    left: 50%;
+    transform: translate(-50%, calc(-50% - 4px)) scale(0.97);
+    transform-origin: center;
+}
 .panel.shown { opacity: 1; transform: none; }
+.panel.sheet.shown { transform: translate(-50%, -50%); }
 iframe { display: block; border: 0; width: 100%; height: 100%; background: transparent; }
 `;
 
@@ -143,6 +156,7 @@ svg { width: 15px; height: 15px; }
 
     private static readonly ICON_THEME = `<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" aria-hidden="true"><circle cx="8" cy="8" r="5.6"/><path d="M8 2.4a5.6 5.6 0 0 1 0 11.2z" fill="currentColor"/></svg>`;
 
+    private static readonly ICON_SETTINGS = `<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" aria-hidden="true"><path d="M2.5 4.5h6M11.5 4.5h2M2.5 11.5h2M7.5 11.5h6"/><circle cx="10" cy="4.5" r="1.5"/><circle cx="6" cy="11.5" r="1.5"/></svg>`;
     private static readonly ICON_CONTRAST = `<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" aria-hidden="true"><rect x="2.4" y="2.4" width="11.2" height="11.2" rx="2.6"/><path d="M8 2.4h3a2.6 2.6 0 0 1 2.6 2.6v6a2.6 2.6 0 0 1-2.6 2.6H8z" fill="currentColor"/></svg>`;
 
     private static readonly ICON_SHOWN = `<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" aria-hidden="true"><path d="M1.6 8s2.4-4.6 6.4-4.6S14.4 8 14.4 8s-2.4 4.6-6.4 4.6S1.6 8 1.6 8z"/><circle cx="8" cy="8" r="1.9"/></svg>`;
@@ -176,7 +190,14 @@ svg { width: 15px; height: 15px; }
         this.badge_element = document.createElement("span");
         this.badge_element.className = "badge";
         this.badge_element.hidden = true;
-        toolbar.append(theme_button, contrast_button, this.visibility_button, this.badge_element);
+        toolbar.append(theme_button, contrast_button, this.visibility_button);
+        const on_open_settings = this.actions.on_open_settings;
+        if (on_open_settings !== undefined) {
+            const settings_button = MockToolbar.button("Open the plugin's settings", MockToolbar.ICON_SETTINGS);
+            settings_button.addEventListener("click", () => on_open_settings());
+            toolbar.append(settings_button);
+        }
+        toolbar.append(this.badge_element);
         this.toasts_element = document.createElement("div");
         this.toasts_element.className = "toasts";
         this.toasts_element.setAttribute("aria-live", "polite");
@@ -217,12 +238,12 @@ svg { width: 15px; height: 15px; }
         backdrop.className = "backdrop";
         backdrop.addEventListener("click", () => options.on_dismiss());
         const panel = document.createElement("div");
-        panel.className = "panel";
+        panel.className = options.is_sheet ? "panel sheet" : "panel";
         panel.style.width = `${options.width}px`;
         panel.style.height = `${options.height}px`;
         const frame = document.createElement("iframe");
         frame.src = options.url;
-        frame.title = "Popover";
+        frame.title = options.is_sheet ? "Settings" : "Popover";
         panel.append(frame);
         shadow.append(style, backdrop, panel);
         const on_key = (event: KeyboardEvent): void => {
@@ -235,6 +256,19 @@ svg { width: 15px; height: 15px; }
         document.documentElement.append(host_element);
         requestAnimationFrame(() => panel.classList.add("shown"));
         return host_element;
+    }
+
+    /**
+     * Change a popover's or settings sheet's height, as `ui.height` asks.
+     *
+     * @param host_element - what `popover` returned
+     * @param height - the height in points
+     */
+    static resize_popover(host_element: HTMLElement, height: number): void {
+        const panel = host_element.shadowRoot?.querySelector<HTMLElement>(".panel");
+        if (panel !== null && panel !== undefined) {
+            panel.style.height = `${height}px`;
+        }
     }
 
     /**

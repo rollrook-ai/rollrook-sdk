@@ -2,7 +2,7 @@ import { existsSync, readFileSync, statSync } from "node:fs";
 import { extname, isAbsolute, join } from "node:path";
 
 /** Where a view shows in RollRook's stage. */
-export type ViewSlot = "dock" | "sidebar" | "footbar" | "popover";
+export type ViewSlot = "dock" | "sidebar" | "footbar" | "popover" | "settings";
 
 /** One view of a plugin: a page in one place of the stage. */
 export interface PluginView {
@@ -16,7 +16,7 @@ export interface PluginView {
     icon: string | undefined;
     /** A footbar view's width in points, or `fill`; a popover's width. */
     width: number | "fill" | undefined;
-    /** A popover's height in points. */
+    /** A popover's height in points, or a settings view's (320 when not given). */
     height: number | undefined;
     /** Which end of the footbar the view sits at. */
     align: "leading" | "trailing" | undefined;
@@ -111,7 +111,7 @@ export class ManifestValidator {
     static readonly VIEW_ID_PATTERN = /^[a-z0-9-]+$/;
 
     /** The slots a view may show in. */
-    static readonly LIST_SLOTS: readonly ViewSlot[] = ["dock", "sidebar", "footbar", "popover"];
+    static readonly LIST_SLOTS: readonly ViewSlot[] = ["dock", "sidebar", "footbar", "popover", "settings"];
 
     /** The fields each slot takes besides `id`, `slot` and `entry`. */
     static readonly map_slot_fields: Record<ViewSlot, string[]> = {
@@ -119,7 +119,14 @@ export class ManifestValidator {
         sidebar: ["title", "icon"],
         footbar: ["width", "align", "order"],
         popover: ["width", "height"],
+        settings: ["height"],
     };
+
+    /** The slots a plugin needs at least one view in: the others are opened from those. */
+    static readonly LIST_STANDING_SLOTS: readonly ViewSlot[] = ["dock", "sidebar", "footbar"];
+
+    /** A settings view's height when the manifest gives none, in points. */
+    static readonly SETTINGS_DEFAULT_HEIGHT = 320;
 
     /** The widest a footbar view may be, in points. */
     static readonly FOOTBAR_MAX_WIDTH = 600;
@@ -138,6 +145,9 @@ export class ManifestValidator {
 
     /** The prefix of a network permission. */
     static readonly NET_PREFIX = "net:";
+
+    /** The permission to reach any site. */
+    static readonly NET_ANY_PERMISSION = "net:*";
 
     /** The bytes of a PNG up to the end of its size in the IHDR chunk. */
     static readonly PNG_HEADER_LENGTH = 24;
@@ -202,10 +212,13 @@ export class ManifestValidator {
      * Whether a permission is one RollRook knows.
      *
      * @param permission - the permission as written in the manifest
-     * @returns true for `raven`, `agents.read`, `audio`, `video` and a well-formed `net:<host>` with a dot in its host
+     * @returns true for `raven`, `agents.read`, `audio`, `video`, `net:*` and a well-formed `net:<host>` with a dot in its host
      */
     static is_known_permission(permission: string): boolean {
-        if (ManifestValidator.LIST_KNOWN_PERMISSIONS.includes(permission)) {
+        if (
+            ManifestValidator.LIST_KNOWN_PERMISSIONS.includes(permission)
+            || permission === ManifestValidator.NET_ANY_PERMISSION
+        ) {
             return true;
         }
         if (!permission.startsWith(ManifestValidator.NET_PREFIX)) {
@@ -395,8 +408,12 @@ export class ManifestValidator {
             set_ids.add(view.id);
             list_views.push(view);
         }
-        if (list_views.length > 0 && list_views.every((view: PluginView) => view.slot === "popover")) {
-            this.error("views", "every view is a popover, which only another view opens");
+        if (list_views.length > 0 && !list_views.some((view: PluginView) => ManifestValidator.LIST_STANDING_SLOTS.includes(view.slot))) {
+            this.error("views", "needs a dock, sidebar or footbar view; popover and settings views are opened from those");
+        }
+        const list_settings_views = list_views.filter((view: PluginView) => view.slot === "settings");
+        if (list_settings_views.length > 1) {
+            this.error("views", "may have only one settings view");
         }
         return list_views;
     }
@@ -466,6 +483,9 @@ export class ManifestValidator {
                 this.error(`${field}.height`, `a popover needs a height from 1 to ${ManifestValidator.POPOVER_MAX_SIZE} points`);
             }
         }
+        if (slot === "settings" && height !== undefined && !ManifestValidator.is_size(height, ManifestValidator.POPOVER_MAX_SIZE)) {
+            this.error(`${field}.height`, `must be a number of points from 1 to ${ManifestValidator.POPOVER_MAX_SIZE}`);
+        }
         return {
             id,
             slot,
@@ -473,7 +493,9 @@ export class ManifestValidator {
             title: typeof title === "string" ? title : undefined,
             icon: typeof icon === "string" ? icon : undefined,
             width: width === "fill" || typeof width === "number" ? width : undefined,
-            height: typeof height === "number" ? height : undefined,
+            height: typeof height === "number"
+                ? height
+                : slot === "settings" ? ManifestValidator.SETTINGS_DEFAULT_HEIGHT : undefined,
             align: align === "leading" || align === "trailing" ? align : undefined,
             order: typeof order === "number" ? order : undefined,
         };
@@ -657,7 +679,7 @@ export class ManifestValidator {
             } else if (ManifestValidator.LIST_DEFAULT_PERMISSIONS.includes(permission)) {
                 this.error("permissions", `${permission} is granted to every plugin; remove it, RollRook refuses permissions it does not know`);
             } else if (!ManifestValidator.is_known_permission(permission)) {
-                this.error("permissions", `${permission} is not a known permission (raven, agents.read, audio, video, net:<host>)`);
+                this.error("permissions", `${permission} is not a known permission (raven, agents.read, audio, video, net:<host>, net:*)`);
             } else if (list_permissions.includes(permission)) {
                 this.warning("permissions", `${permission} is listed twice`);
             } else {
