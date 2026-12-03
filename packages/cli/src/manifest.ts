@@ -124,7 +124,7 @@ export class ManifestValidator {
     static readonly HOST_PATTERN = /^(\*\.)?([a-z0-9]([a-z0-9-]*[a-z0-9])?\.)*[a-z0-9]([a-z0-9-]*[a-z0-9])?$/;
 
     /** The permissions a plugin may ask for, besides `net:<host>`. */
-    static readonly LIST_KNOWN_PERMISSIONS = ["raven", "agents.read", "audio", "video"];
+    static readonly LIST_KNOWN_PERMISSIONS = ["raven", "agents.read", "audio", "video", "people.read"];
 
     /** What every plugin has without asking; listing them is refused as unknown. */
     static readonly LIST_DEFAULT_PERMISSIONS = ["context", "storage", "files", "settings", "ui", "system", "plugin"];
@@ -257,7 +257,7 @@ export class ManifestValidator {
      * Whether a permission is one RollRook knows.
      *
      * @param permission - the permission as written in the manifest
-     * @returns true for `raven`, `agents.read`, `audio`, `video`, `net:*` and a well-formed `net:<host>` with a dot in its host
+     * @returns true for `raven`, `agents.read`, `audio`, `video`, `people.read`, `net:*` and a well-formed `net:<host>` with a dot in its host
      */
     static is_known_permission(permission: string): boolean {
         if (
@@ -870,7 +870,7 @@ export class ManifestValidator {
             } else if (ManifestValidator.LIST_DEFAULT_PERMISSIONS.includes(permission)) {
                 this.error("permissions", `${permission} is granted to every plugin; remove it, RollRook refuses permissions it does not know`);
             } else if (!ManifestValidator.is_known_permission(permission)) {
-                this.error("permissions", `${permission} is not a known permission (raven, agents.read, audio, video, net:<host>, net:*)`);
+                this.error("permissions", `${permission} is not a known permission (raven, agents.read, audio, video, people.read, net:<host>, net:*)`);
             } else if (list_permissions.includes(permission)) {
                 this.warning("permissions", `${permission} is listed twice`);
             } else {

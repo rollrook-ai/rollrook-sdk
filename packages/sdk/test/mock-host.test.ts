@@ -11,6 +11,7 @@ import {
     context,
     events,
     files,
+    people,
     raven,
     settings,
     storage,
@@ -142,6 +143,16 @@ describe("MockHost", () => {
         await expect(ui.popover("panel")).rejects.toBeInstanceOf(InvalidParamsError);
         await ui.width(180);
         expect(host?.width).toBe(180);
+    });
+
+    it("refuses people without people.read and lists them with it", async () => {
+        await expect(people.list()).rejects.toBeInstanceOf(PermissionError);
+        host?.uninstall();
+        host = MockHost.install({ list_permissions: ["people.read"] });
+        const list_people = await people.list();
+        expect(list_people.map((person) => person.name)).toEqual(["Alex Chen", "Mei Lin", "Priya Nair", "Tom Okafor"]);
+        expect(list_people[1]?.list_addresses).toEqual(["mei@example.org", "mei.lin@example.com"]);
+        expect(list_people.every((person) => person.id.startsWith("mock-person-"))).toBe(true);
     });
 
     it("returns sample agents and usage when granted", async () => {

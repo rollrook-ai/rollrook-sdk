@@ -10,6 +10,7 @@ import {
     RollRookError,
     UnknownMethodError,
     assets,
+    people,
     storage,
     ui,
     usage,
@@ -35,6 +36,14 @@ afterEach(() => {
 });
 
 describe("Bridge", () => {
+    it("maps people.list's addresses to list_addresses", async () => {
+        const list_messages = install_handler(async () => ({
+            people: [{ id: "p1", name: "Alex Chen", addresses: ["alex@example.com", 4] }],
+        }));
+        await expect(people.list()).resolves.toEqual([{ id: "p1", name: "Alex Chen", list_addresses: ["alex@example.com"] }]);
+        expect(list_messages).toEqual([{ method: "people.list", params: {} }]);
+    });
+
     it("posts the method and params to the rollrook handler", async () => {
         const list_messages = install_handler(async () => ({ value: 3 }));
         await expect(storage.get("streak")).resolves.toBe(3);

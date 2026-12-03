@@ -437,6 +437,8 @@ export class MockHost {
                 MockHost.number_param(params, "tabId");
                 this.toolbar?.toast("RollRook would show the tab's video in the sidebar");
                 return {};
+            case "people.list":
+                return { people: MockSamples.LIST_PEOPLE };
             case "net.fetch":
                 return this.net_fetch(params);
             case "calendar.publish":
@@ -649,6 +651,7 @@ export class MockHost {
             usage: "agents.read",
             audio: "audio",
             video: "video",
+            people: "people.read",
         };
         const needed = map_needed[method.split(".")[0] ?? ""];
         if (needed !== undefined && !this.set_permissions.has(needed)) {

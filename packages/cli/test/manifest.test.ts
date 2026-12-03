@@ -66,6 +66,7 @@ describe("ManifestValidator", () => {
     it.each([
         ["storage"],
         ["agents.write"],
+        ["people.write"],
         ["net:"],
         ["net:https://api.github.com"],
         ["net:API.github.com"],
@@ -81,8 +82,8 @@ describe("ManifestValidator", () => {
         expect(errors_of({})).toEqual(["id", "name", "version", "main"]);
     });
 
-    it("accepts audio, video and any site", () => {
-        expect(errors_of({ ...VALID, permissions: ["audio", "video", "net:*"] })).toEqual([]);
+    it("accepts audio, video, people and any site", () => {
+        expect(errors_of({ ...VALID, permissions: ["audio", "video", "people.read", "net:*"] })).toEqual([]);
     });
 
     it("reads the older main as one dock view", () => {

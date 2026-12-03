@@ -73,6 +73,15 @@ export interface RavenTurn extends RavenAnswer {
     conversation_id: string;
 }
 
+/** Someone the user set down in RollRook's People. */
+export interface Person {
+    /** Stays the same while the person is kept. */
+    id: string;
+    name: string;
+    /** The addresses their mail comes from. */
+    list_addresses: string[];
+}
+
 /** The code agents RollRook knows: Claude Code, Codex and Antigravity. */
 export type AgentHarness = "claude" | "codex" | "agy";
 

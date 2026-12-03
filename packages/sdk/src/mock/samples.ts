@@ -65,6 +65,30 @@ export class MockSamples {
     };
 
     /** Code agent sessions, as `agents.list` returns them. */
+    /** The people `people.list` returns: made-up names on example domains. */
+    static readonly LIST_PEOPLE: JsonObject[] = [
+        {
+            id: "mock-person-1",
+            name: "Alex Chen",
+            addresses: ["alex.chen@example.com"],
+        },
+        {
+            id: "mock-person-2",
+            name: "Mei Lin",
+            addresses: ["mei@example.org", "mei.lin@example.com"],
+        },
+        {
+            id: "mock-person-3",
+            name: "Priya Nair",
+            addresses: ["priya.nair@example.net"],
+        },
+        {
+            id: "mock-person-4",
+            name: "Tom Okafor",
+            addresses: ["tom@example.com"],
+        },
+    ];
+
     static readonly LIST_AGENTS: JsonObject[] = [
         {
             id: "mock-agent-1",

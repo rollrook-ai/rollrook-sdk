@@ -7,6 +7,7 @@ import { ContextApi } from "./context.js";
 import { Events } from "./events.js";
 import { FilesApi } from "./files.js";
 import { NetApi } from "./net.js";
+import { PeopleApi } from "./people.js";
 import { PluginApi } from "./plugin.js";
 import { RavenApi } from "./raven.js";
 import { SettingsApi } from "./settings.js";
@@ -39,6 +40,7 @@ export { Events } from "./events.js";
 export type { Unsubscribe } from "./events.js";
 export { FilesApi } from "./files.js";
 export { NetApi } from "./net.js";
+export { PeopleApi } from "./people.js";
 export { PluginApi } from "./plugin.js";
 export { RavenApi } from "./raven.js";
 export type { RavenWaitOptions } from "./raven.js";
@@ -70,6 +72,7 @@ export type {
     JsonObject,
     JsonValue,
     KnownAgentState,
+    Person,
     PluginContext,
     PluginMessage,
     RavenAnswer,
@@ -120,6 +123,9 @@ export const agents = new AgentsApi();
 
 /** Code agent plan limits. Needs `agents.read`. */
 export const usage = new UsageApi();
+
+/** The people the user set down. Needs `people.read`. */
+export const people = new PeopleApi();
 
 /** The mixer. Needs `audio`. */
 export const audio = new AudioApi();

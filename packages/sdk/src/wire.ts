@@ -15,6 +15,7 @@ import type {
     FileEntry,
     JsonObject,
     JsonValue,
+    Person,
     PluginContext,
     PluginMessage,
     RavenAnswer,
@@ -326,6 +327,19 @@ export class Wire {
             from_view_id: Wire.string(record, "fromViewId", "message"),
             from_instance_id: Wire.string(record, "fromInstanceId", "message"),
             message: Wire.is_json(message) ? message : null,
+        };
+    }
+
+    /**
+     * @param raw - one person of `people.list`
+     * @returns the person
+     */
+    static person(raw: unknown): Person {
+        const record = Wire.record(raw, "person");
+        return {
+            id: Wire.string(record, "id", "person"),
+            name: Wire.string(record, "name", "person"),
+            list_addresses: Wire.array(record, "addresses", "person").filter((address: unknown) => typeof address === "string"),
         };
     }
 

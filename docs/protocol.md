@@ -51,6 +51,7 @@ Required: `id`, `name`, `version`, and `views` or `main`. Everything else is opt
   - `agents.read`: read the code agent sessions and the accounts' plan limits;
   - `audio`: read and change the mixer: the sound of each app and browser tab, and its meters;
   - `video`: show and hide a browser tab's video in the sidebar;
+  - `people.read`: read the people the user set down in People (each one's id, name and addresses), so a plugin can link what it keeps to them as Raven's mentions do; their photos stay in RollRook;
   - `net:<host>`: reach that host over https and secure websockets, from the page itself (fetch, WebSocket, pictures, media, fonts, styles, frames) and through `net.fetch`; `net:*.<domain>` takes the domain's subdomains, not the domain itself; `net:*` takes every site, and is shown to the user as reaching any website.
 
 ## Contributions
@@ -143,6 +144,7 @@ Before the page's own scripts run, RollRook sets `window.__rollrook = { protocol
 | `audio.reset` | `{ target }` | `{}` | `audio` |
 | `audio.meters` | `{ isOn }`: send `audio.levels` while on and the view shows | `{}` | `audio` |
 | `video.togglePicture` | `{ sessionId, tabId }` | `{}` | `video` |
+| `people.list` | | `{ people: [{ id, name, addresses }] }`, by name; `id` stays the same while the person is kept | `people.read` |
 | `net.fetch` | `{ url, method?, headers?, body? }` | `{ status, headers, body }` (text, headers lowercase) | `net:<host>` |
 
 Values:

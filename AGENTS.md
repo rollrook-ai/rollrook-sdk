@@ -11,7 +11,7 @@ A RollRook plugin is a web bundle (HTML, CSS, TypeScript bundled by Vite) that R
 ## Workflow
 
 1. **Create.** `npx @rollrook-ai/plugin-cli create <dir> --id <publisher>.<name> --name "<Display Name>"`, then `cd <dir> && npm install`. The command asks nothing. The id is two or more dot-separated parts of lowercase letters, digits and dashes, the first the publisher's; without `--id` it is `local.<folder name>`. `rollrook.` is RollRook's own.
-2. **Develop with the mock host.** `npm run dev` starts Vite. Each page installs the mock host from `@rollrook-ai/sdk/mock` under `import.meta.env.DEV`, so it never ships. Open a view's page by its file (`/timer.html`) or with `?rr-view=<id>`. The mock keeps storage, files and settings in `localStorage` (settings start at the manifest's defaults), answers Raven with canned text, returns moving sample agents, plan limits and mixer tracks, opens popovers as overlays and the settings view as a sheet, passes `plugin.broadcast` and `settings.changed` between the pages open on the same origin, and searches a bundled list of cities. A floating toolbar switches light, dark and high contrast, hides and shows the view, opens the settings view, and shows the badge and toasts. It grants exactly the manifest's permissions, so a missing permission fails here as it will in RollRook. Check every view in both themes.
+2. **Develop with the mock host.** `npm run dev` starts Vite. Each page installs the mock host from `@rollrook-ai/sdk/mock` under `import.meta.env.DEV`, so it never ships. Open a view's page by its file (`/timer.html`) or with `?rr-view=<id>`. The mock keeps storage, files and settings in `localStorage` (settings start at the manifest's defaults), answers Raven with canned text, returns moving sample agents, plan limits, mixer tracks and made-up people, opens popovers as overlays and the settings view as a sheet, passes `plugin.broadcast` and `settings.changed` between the pages open on the same origin, and searches a bundled list of cities. A floating toolbar switches light, dark and high contrast, hides and shows the view, opens the settings view, and shows the badge and toasts. It grants exactly the manifest's permissions, so a missing permission fails here as it will in RollRook. Check every view in both themes.
 3. **Link into RollRook.** `npm run link` (`rollrook-plugin dev`) builds into `dist/` on every change and opens `rollrook://plugins/link?path=<dist>` once; RollRook asks the user to allow the permissions, shows the plugin's first view and reloads it as it rebuilds. This acts on the user's running RollRook: run it only when the user wants the plugin in their app.
 4. **Pack.** `npm run pack` (`rollrook-plugin pack`) builds, checks the manifest and writes `<id>-<version>.rrplugin`. The user installs it in Settings, under Plugins, with Install from File. `rollrook-plugin validate` checks the manifest alone.
 5. **Publish.** To list the plugin on the plugin market at rollrook.com, the user signs in once with `npx rollrook-plugin login`: it prints a code and opens a page where they approve it, then keeps a publish token in `~/.config/rollrook/plugin-cli.json`. The approval needs the person, so ask them to run it, or run it and tell them to approve the code it prints. Then `npm run publish:market` (`rollrook-plugin publish [dir] [--no-build]`) builds, checks and packs as `pack` does and uploads the package; it prints the plugin's page. The id's publisher (before the first dot) becomes the signed-in account's on its first publish, so pick it before publishing rather than keep the default `local`; `rollrook`, `rollrook-ai` and `example` are reserved. Every publish needs a `version` newer than the last one and a `description`. When the market's checks refuse the package, the command lists the problems; fix them and publish again. A refused sign-in means `rollrook-plugin login` again; `rollrook-plugin whoami` shows the account and its publishers, `rollrook-plugin logout` signs out. `ROLLROOK_SITE` points all of these at another site, such as `http://127.0.0.1:8650`. The contract is [docs/market.md](https://github.com/rollrook-ai/rollrook-sdk/blob/main/docs/market.md).
@@ -98,6 +98,7 @@ Every plugin may use `context`, `storage`, `files`, `settings`, `ui`, `system` a
 | `agents.read` | `agents.list`, `usage.list`, `usage.refresh` and `usage.changed` |
 | `audio` | the `audio` calls and the `audio.tracks` and `audio.levels` events: the mixer's tracks, their settings and meters |
 | `video` | `video.toggle_picture`, a browser tab's video in the sidebar |
+| `people.read` | `people.list`: the people the user set down in RollRook's People, with their names and addresses |
 | `net:<host>` | that host over https and wss, from the page (fetch, WebSocket, images, media, fonts, styles, frames) and through `net.fetch`; `net:*.example.com` takes its subdomains, not `example.com` itself |
 | `net:*` | every site; the user sees it as reaching any website, so ask for named hosts when you can |
 
@@ -109,7 +110,7 @@ The user sees the list when installing and grants it once. A call without its pe
 
 ```ts
 import "@rollrook-ai/sdk/theme.css";
-import { agents, assets, assistant, audio, calendar, context, events, files, net, plugin, raven, settings, storage, system, theme, ui, usage, video } from "@rollrook-ai/sdk";
+import { agents, assets, assistant, audio, calendar, context, events, files, net, people, plugin, raven, settings, storage, system, theme, ui, usage, video } from "@rollrook-ai/sdk";
 ```
 
 | Call | Returns | Permission |
@@ -137,6 +138,7 @@ import { agents, assets, assistant, audio, calendar, context, events, files, net
 | `usage.list()` / `usage.refresh()` | `UsageSnapshot`: `{ list_accounts, is_refreshing, next_refresh_at }` | `agents.read` |
 | `audio.status()` / `enable(on)` / `request_permission()` / `list()` / `update(target, settings)` / `reset(target)` / `meters(on)` | the mixer: `AudioTrack[]` with each track's `AudioSettings`; `AudioApi.level_key(target)` names its levels | `audio` |
 | `video.toggle_picture(session_id, tab_id)` | | `video` |
+| `people.list()` | `Person[]`: `{ id, name, list_addresses }`, by name; `id` stays while the person is kept | `people.read` |
 | `net.fetch({ url, method?, map_headers?, body? })` | `{ status, map_headers, body }`, body as text | `net:<host>` |
 | `assets.harness(name)` / `assets.icon(name)` / `assets.app_icon(bundle_id)` | URLs of RollRook's shared pictures: code agent marks, Lucide icons (`currentColor`: show them as a CSS mask), app icons; placeholders in the mock | |
 | `theme.follow()` | marks `<html>` with `data-rr-scheme` and `data-rr-high-contrast` as the theme changes | |
