@@ -1,22 +1,22 @@
 ---
 name: rollrook-plugin
-description: Build, test and package RollRook plugins, the web pages RollRook shows as tabs in its dock, with @rollrook/sdk and the rollrook-plugin command line. Use when asked to create or change a RollRook plugin, use its storage, files, Raven, code agent or usage APIs, write rollrook-plugin.json, choose permissions, or produce a .rrplugin package.
+description: Build, test and package RollRook plugins, the web pages RollRook shows in its dock, right strip, footbar, popovers and Settings, with @rollrook/sdk and the rollrook-plugin command line. Use when asked to create or change a RollRook plugin, declare its views or settings, use its storage, files, settings, Raven, code agent, usage, mixer or network APIs, write rollrook-plugin.json, choose permissions, or produce a .rrplugin package.
 ---
 
 # Building RollRook plugins
 
 ## What a plugin is
 
-A RollRook plugin is a web page (HTML, CSS, TypeScript bundled by Vite) that RollRook shows as a tab in its dock. It runs in a web view of its own, served from `rollrook-plugin://<id>/`, and reaches RollRook only through a message bridge that `@rollrook/sdk` wraps. It cannot fetch the network itself (a content security policy limits the page to its own scheme), cannot read the disk outside its own data folder, and sees nothing of RollRook's own code. The full contract is [docs/protocol.md](https://github.com/rollrook-ai/rollrook-sdk/blob/main/docs/protocol.md).
+A RollRook plugin is a web bundle (HTML, CSS, TypeScript bundled by Vite) that RollRook shows in one or more places of its stage, each a **view**: a tab of the dock beside Raven (RollRook's assistant), a button of the right strip opening a page in the content area, an item of the footbar along the bottom, a popover another view opens, or a pane in Settings. Each view runs in a web view of its own, served from `rollrook-plugin://<id>/`, and reaches RollRook only through a message bridge that `@rollrook/sdk` wraps. It reaches the network only where its `net:` permissions reach, never loads scripts from it, cannot read the disk outside its own data folder, and sees nothing of RollRook's own code. The full contract is [docs/protocol.md](https://github.com/rollrook-ai/rollrook-sdk/blob/main/docs/protocol.md).
 
 ## Workflow
 
-1. **Create.** `npx @rollrook/plugin-cli create <dir> --id <publisher>.<name> --name "<Display Name>"`, then `cd <dir> && npm install`. The command asks nothing. The id is two or more dot-separated parts of lowercase letters, digits and dashes, the first the publisher's; without `--id` it is `local.<folder name>`.
-2. **Develop with the mock host.** `npm run dev` starts Vite. In the browser, `src/main.ts` installs the mock host from `@rollrook/sdk/mock` (only under `import.meta.env.DEV`, so it never ships): storage and files live in `localStorage`, Raven answers with canned text after a delay and streams `raven.turn` events, agents and usage return sample data, and a small floating toolbar switches light and dark, shows and hides the tab, and shows the badge and toasts. The mock grants exactly the manifest's permissions, so a missing permission fails here the way it will in RollRook. Check the page in both themes and at a dock width of about 360 px.
-3. **Link into RollRook.** `npm run link` (`rollrook-plugin dev`) builds into `dist/` on every change and opens `rollrook://plugins/link?path=<dist>` once. RollRook asks the user to allow the plugin's permissions, then opens its tab, and reloads it on each rebuild. This acts on the user's running RollRook: run it only when the user wants the plugin in their app.
-4. **Pack.** `npm run pack` (`rollrook-plugin pack`) builds, checks the manifest and writes `<id>-<version>.rrplugin` (a zip of `dist/` with the manifest at its root). The user installs it in RollRook's Settings, under Plugins, with Install from File. `rollrook-plugin validate` checks the manifest alone; `rollrook-plugin publish` is reserved for the plugin market, which is not open yet.
+1. **Create.** `npx @rollrook/plugin-cli create <dir> --id <publisher>.<name> --name "<Display Name>"`, then `cd <dir> && npm install`. The command asks nothing. The id is two or more dot-separated parts of lowercase letters, digits and dashes, the first the publisher's; without `--id` it is `local.<folder name>`. `rollrook.` is RollRook's own.
+2. **Develop with the mock host.** `npm run dev` starts Vite. Each page installs the mock host from `@rollrook/sdk/mock` under `import.meta.env.DEV`, so it never ships. Open a view's page by its file (`/timer.html`) or with `?rr-view=<id>`. The mock keeps storage, files and settings in `localStorage` (settings start at the manifest's defaults), answers Raven with canned text, returns moving sample agents, plan limits and mixer tracks, opens popovers as overlays and the settings view as a sheet, passes `plugin.broadcast` and `settings.changed` between the pages open on the same origin, and searches a bundled list of cities. A floating toolbar switches light, dark and high contrast, hides and shows the view, opens the settings view, and shows the badge and toasts. It grants exactly the manifest's permissions, so a missing permission fails here as it will in RollRook. Check every view in both themes.
+3. **Link into RollRook.** `npm run link` (`rollrook-plugin dev`) builds into `dist/` on every change and opens `rollrook://plugins/link?path=<dist>` once; RollRook asks the user to allow the permissions, shows the plugin's first view and reloads it as it rebuilds. This acts on the user's running RollRook: run it only when the user wants the plugin in their app.
+4. **Pack.** `npm run pack` (`rollrook-plugin pack`) builds, checks the manifest and writes `<id>-<version>.rrplugin`. The user installs it in Settings, under Plugins, with Install from File. `rollrook-plugin validate` checks the manifest alone; `rollrook-plugin publish` is reserved for the plugin market, which is not open yet.
 
-A created plugin holds `rollrook-plugin.json`, `index.html` (the page; `main` in the manifest), `icon.svg`, `src/main.ts`, `src/style.css`, `vite.config.ts` (with `RollRookVite.plugin()`, which copies the manifest and icon into `dist/`) and `tsconfig.json`.
+`rollrook-plugin build` builds every view's `entry` as a page of its own (`RollRookVite.plugin()` in `vite.config.ts` sets Vite's inputs from the manifest and copies the manifest and icons into `dist/`). Keep `base: "./"`.
 
 ## The manifest
 
@@ -29,77 +29,112 @@ A created plugin holds `rollrook-plugin.json`, `index.html` (the page; `main` in
   "version": "1.2.0",
   "description": "A focus timer that asks Raven to sum up each session.",
   "publisher": "octo",
-  "main": "index.html",
   "icon": "icon.svg",
+  "views": [
+    { "id": "panel", "slot": "dock", "entry": "index.html", "title": "Pomodoro" },
+    { "id": "timer", "slot": "footbar", "entry": "timer.html", "width": 120 },
+    { "id": "pick", "slot": "popover", "entry": "pick.html", "width": 300, "height": 360 },
+    { "id": "prefs", "slot": "settings", "entry": "prefs.html" }
+  ],
+  "settings": [
+    { "key": "minutes", "type": "number", "title": "Focus minutes", "default": 25, "min": 5, "max": 120 }
+  ],
   "permissions": ["raven", "agents.read", "net:api.github.com"],
   "minRollRook": "0.7.0",
   "repository": "https://github.com/octo/pomodoro"
 }
 ```
 
-- `id`, `name`, `version` (semantic versioning) and `main` are required. `main` and `icon` are paths inside the plugin; `icon` is a square PNG or an SVG.
-- Bump `version` for every package you hand out.
+`id`, `name`, `version` (semantic versioning) and `views` are required. Each view has an `id` (lowercase letters, digits, dashes; unique), a `slot`, an `entry` page inside the plugin, and per slot:
+
+| Slot | Where | Fields |
+|---|---|---|
+| `dock` | a tab of the dock | `title`, `icon` |
+| `sidebar` | a button of the right strip, its page in the content area | `title`, `icon` (SVG drawn in the strip's ink, or PNG) |
+| `footbar` | an item of the footbar, 24 points high | `width` (points, at most 600, or `"fill"` for the room left; report the natural width with `ui.width`), `align` (`leading` or `trailing`), `order` |
+| `popover` | anchored to the view that opens it with `ui.popover` | `width`, `height` (required, 1–800) |
+| `settings` | the plugin's pane in Settings, under Plugins, full width, at most one | `height` (default 320, at most 800; change it with `ui.height`) |
+
+A plugin needs at least one `dock`, `sidebar` or `footbar` view; popovers and the settings view are opened from those or from Settings. The older form `"main": "index.html"` still works as one dock view. Bump `version` for every package you hand out.
+
+## Settings
+
+Declare what the user can set in `settings`. Each has a `key`, a `type`, a `title`, a `default`, and for numbers `min`, `max`, `step`:
+
+- `string`, `number`, `boolean` and `enum` (with `options: [{ value, title }]`) are **drawn by RollRook** in Settings, under the plugin's row: a text field, a stepper, a switch, a menu. Use these whenever a field is enough; they look native and cost no code.
+- `json` holds any JSON value and is not drawn. Use it for what needs more than a field (a list to edit and reorder, a search, a preview) and edit it in a **`settings` view** of the plugin's own, which RollRook shows below the drawn rows. The same editor can also open as a popover from a footbar view (the world clock does both).
+
+Read with `settings.get()` (each key its value or its default), write with `settings.set(key, value)` (checked against the type), and follow `settings.changed`, which every view of the plugin receives whether the change came from Settings or from `settings.set`. `ui.open_settings("plugin")` opens the plugin's settings. Use `storage` instead for state the user does not set.
 
 ## Permissions
 
-Every plugin may use `context`, `storage`, `files` and `ui` without asking; do not list them, since RollRook refuses any permission it does not know. Ask only for what the plugin uses:
+Every plugin may use `context`, `storage`, `files`, `settings`, `ui`, `system` and `plugin` without asking; do not list them, since RollRook refuses an install that lists them or anything it does not know. Ask only for what the plugin uses:
 
 | Permission | Grants |
 |---|---|
-| `raven` | `raven.ask`, `raven.answer`, `raven.open`, and `raven.turn` events, in conversations the plugin starts or continues |
-| `agents.read` | `agents.list` and `usage.list` |
-| `net:<host>` | `net.fetch` to that host over https; `net:*.example.com` takes its subdomains |
+| `raven` | `raven.ask`, `raven.answer`, `raven.open` and `raven.turn`, in conversations the plugin starts or continues |
+| `agents.read` | `agents.list`, `usage.list`, `usage.refresh` and `usage.changed` |
+| `audio` | the `audio` calls and the `audio.tracks` and `audio.levels` events: the mixer's tracks, their settings and meters |
+| `video` | `video.toggle_picture`, a browser tab's video in the sidebar |
+| `net:<host>` | that host over https and wss, from the page (fetch, WebSocket, images, media, fonts, styles, frames) and through `net.fetch`; `net:*.example.com` takes its subdomains, not `example.com` itself |
+| `net:*` | every site; the user sees it as reaching any website, so ask for named hosts when you can |
 
 The user sees the list when installing and grants it once. A call without its permission throws `PermissionError`.
+
+**The page's own requests or `net.fetch`.** A page's `fetch` and `WebSocket` go out from the origin `rollrook-plugin://<id>`, so the server's CORS rules apply. Use them for APIs that allow any origin, and for WebSockets and media. When a server refuses that origin, call `net.fetch`, which RollRook makes itself and answers with the status, headers and body as text. Scripts never load from the network: bundle every line of code.
 
 ## The SDK
 
 ```ts
 import "@rollrook/sdk/theme.css";
-import { agents, context, events, files, net, raven, storage, theme, ui, usage } from "@rollrook/sdk";
+import { agents, assets, audio, context, events, files, net, plugin, raven, settings, storage, system, theme, ui, usage, video } from "@rollrook/sdk";
 ```
 
 | Call | Returns | Permission |
 |---|---|---|
-| `context.get()` | `Promise<PluginContext>`: `{ protocol, plugin_id, plugin_version, app_version, theme }` | |
-| `context.current()` | `PluginContext \| undefined`, read from the page without a call | |
-| `storage.get(key)` | `Promise<JsonValue \| undefined>` | |
-| `storage.set(key, value)` | `Promise<void>`; keys at most 200 characters, 5 MB in all | |
-| `storage.delete(key)` | `Promise<void>` | |
-| `storage.keys()` | `Promise<string[]>` | |
-| `files.read(path)` | `Promise<string>` | |
-| `files.write(path, text)` | `Promise<void>` | |
-| `files.list(path = "")` | `Promise<FileEntry[]>`: `{ name, is_directory, size }` | |
-| `files.delete(path)` | `Promise<void>` | |
-| `raven.ask(prompt, conversation_id?)` | `Promise<string>`, the conversation's id | `raven` |
-| `raven.answer(conversation_id)` | `Promise<RavenAnswer>`: `{ is_running, answer }` | `raven` |
-| `raven.wait(conversation_id, { signal?, on_progress? })` | `Promise<RavenAnswer>` once the turn finishes | `raven` |
-| `raven.open(conversation_id)` | `Promise<void>`, shows the conversation in Raven | `raven` |
-| `agents.list()` | `Promise<AgentSession[]>`: `{ id, title, harness, state, host }` | `agents.read` |
-| `usage.list()` | `Promise<UsageAccount[]>`: `{ harness, signed_in_as, plan, list_limits: [{ title, used_percent, resets_at: Date \| undefined }] }` | `agents.read` |
-| `net.fetch({ url, method?, map_headers?, body? })` | `Promise<FetchResponse>`: `{ status, map_headers, body }`, body as text | `net:<host>` |
-| `ui.toast(text)` | `Promise<void>` | |
-| `ui.badge(text \| undefined)` | `Promise<void>`; `undefined` clears the tab's badge | |
-| `theme.follow()` | an unsubscribe; keeps `--rr-*` and `color-scheme` current | |
+| `context.get()` / `context.current()` | `PluginContext`: `{ protocol, plugin_id, plugin_version, app_version, view_id, slot, instance_id, theme }` | |
+| `storage.get(key)` / `set(key, value)` / `delete(key)` / `keys()` | the value or `undefined`; keys at most 200 characters, 5 MB in all | |
+| `files.read(path)` / `write(path, text)` / `list(path = "")` / `delete(path)` | text, `FileEntry[]` (`{ name, is_directory, size }`); a missing folder throws `FailedError` | |
+| `settings.get()` / `settings.set(key, value)` | `SettingValues`, by key | |
+| `ui.toast(text)` | | |
+| `ui.badge(text \| undefined)` | the view's tab or strip button; `""` a dot, `undefined` clears | |
+| `ui.caption(text \| undefined)` | a line under a sidebar view's button | |
+| `ui.width(points)` | a footbar view's width | |
+| `ui.height(points)` | a settings view's height, or the popover's | |
+| `ui.open_view(view_id)` | shows a dock or sidebar view | |
+| `ui.popover(view_id)` / `ui.close_popover()` | opens a popover view anchored to this view, closes it | |
+| `ui.open_settings("plugin" \| "code_agents")` | opens Settings at the plugin or the code agent accounts | |
+| `system.open_url(url)` | opens an http(s) page in the user's browser | |
+| `system.search_cities(query)` | `City[]` (`{ name, time_zone_id }`), up to 8, from the Mac's time zones and Apple Maps | |
+| `plugin.broadcast(message)` | sends JSON to the plugin's other views and instances, as `message` | |
+| `raven.ask(prompt, conversation_id?)` | the conversation's id | `raven` |
+| `raven.answer(id)` / `raven.wait(id, { signal?, on_progress? })` / `raven.open(id)` | `RavenAnswer`: `{ is_running, answer }`, `answer` `""` before any | `raven` |
+| `agents.list()` | `AgentSession[]`: `{ id, title, harness, state, host }` | `agents.read` |
+| `usage.list()` / `usage.refresh()` | `UsageSnapshot`: `{ list_accounts, is_refreshing, next_refresh_at }` | `agents.read` |
+| `audio.status()` / `enable(on)` / `request_permission()` / `list()` / `update(target, settings)` / `reset(target)` / `meters(on)` | the mixer: `AudioTrack[]` with each track's `AudioSettings`; `AudioApi.level_key(target)` names its levels | `audio` |
+| `video.toggle_picture(session_id, tab_id)` | | `video` |
+| `net.fetch({ url, method?, map_headers?, body? })` | `{ status, map_headers, body }`, body as text | `net:<host>` |
+| `assets.harness(name)` / `assets.icon(name)` / `assets.app_icon(bundle_id)` | URLs of RollRook's shared pictures: code agent marks, Lucide icons (`currentColor`: show them as a CSS mask), app icons; placeholders in the mock | |
+| `theme.follow()` | marks `<html>` with `data-rr-scheme` and `data-rr-high-contrast` as the theme changes | |
+| `new SegmentDisplay({ digit_height, is_blinking? }).render(text)` | an SVG of digits and letters drawn as RollRook's segment displays, lit in `--rr-segment` | |
 | `events.on(name, handler)` | an unsubscribe | |
 
-Events: `theme` (a `Theme`, when the user switches light and dark), `visibility` (`{ is_shown }`, when the tab is shown or hidden; pause timers and polling while hidden), `raven.turn` (`{ conversation_id, is_running, answer }`, as a conversation the plugin started changes).
+Events: `theme`, `visibility` (`{ is_shown }`; pause timers and polling while hidden), `settings.changed` (all values), `message` (`{ from_view_id, from_instance_id, message }`), `raven.turn`, `usage.changed` (a `UsageSnapshot`), `audio.tracks` and `audio.levels`. Code agents' `harness` is `claude`, `codex` or `agy`.
 
-Paths in `files` are relative to the plugin's data folder; `..` and absolute paths throw `InvalidParamsError`. Fields are snake_case in the SDK even where the wire uses camelCase.
+Fields are snake_case in the SDK even where the wire uses camelCase. Errors are all `RollRookError` with a `code`: `PermissionError`, `InvalidParamsError`, `UnknownMethodError` (the RollRook is older than the call), `FailedError`, and `BridgeUnavailableError` (not inside RollRook and no mock host). Catch them where the user can act on them.
 
-Errors are all `RollRookError` with a `code`: `PermissionError` (`permission`), `InvalidParamsError` (`invalid`), `UnknownMethodError` (`unknown`, the RollRook is older than the call), `FailedError` (`failed`), and `BridgeUnavailableError` (`unavailable`: not inside RollRook and no mock host). Catch them where the user can act on them, for instance by showing what is missing.
+A footbar view on two displays runs twice, each with its own `instance_id`; instances share storage, files and settings. A view stays loaded while hidden.
 
 ## Look and feel
 
-- Import `@rollrook/sdk/theme.css` and call `theme.follow()` at start. Color everything with the `--rr-background`, `--rr-surface`, `--rr-text`, `--rr-secondary-text`, `--rr-tertiary-text`, `--rr-separator`, `--rr-accent` and `--rr-caution` variables and the `--rr-font` font, never with fixed colors, so both themes work.
-- The stylesheet styles plain elements natively and adds helpers: `rr-section` (a grouped card), `rr-row` / `rr-stack` / `rr-grow` (layout), `rr-list` with `rr-selectable` rows, `rr-primary` / `rr-plain` / `rr-destructive` buttons, `rr-meter` (a bar with a `<span>` fill), `rr-secondary` / `rr-tertiary` / `rr-caution` text, `rr-empty`, and `rr-appear` (a short entrance animation).
-- The tab is narrow, about 360 px; design for that width and let the page scroll vertically.
-- Sentence case everywhere; no all-caps text. Keep transitions short and subtle.
-- Bundle everything: no CDN scripts, web fonts or remote images, since the page cannot reach the network. Keep Vite's `base: "./"`.
+- Import `@rollrook/sdk/theme.css` and call `theme.follow()` at start. Color everything with `--rr-background`, `--rr-surface`, `--rr-sidebar`, `--rr-text`, `--rr-secondary-text`, `--rr-tertiary-text`, `--rr-separator`, `--rr-accent`, `--rr-on-accent`, `--rr-caution` and `--rr-segment`, and the `--rr-font` font, never fixed colors, so light, dark and high contrast all work. The accent and caution are ink (near black on light, white on dark), not a hue.
+- The stylesheet styles plain elements natively and adds helpers: `rr-section`, `rr-row` / `rr-stack` / `rr-grow`, `rr-list` with `rr-selectable` rows, `rr-primary` / `rr-plain` / `rr-destructive` buttons, `rr-meter`, `rr-secondary` / `rr-tertiary` / `rr-caution` text, `rr-empty`, `rr-appear`. Its `body` has a 14 px padding; footbar, popover and settings views usually set it to 0.
+- A footbar view is 24 points high on a transparent background: keep it to one line of 10–11 px text, pad it as RollRook's own items do (14 px at each end), and report its width with `ui.width` unless it is `"fill"`. A settings view sits on Settings' background: keep its own background transparent and report its height with `ui.height` as its content grows.
+- Sentence case everywhere; no all-caps text. Animate changes briefly; honor `prefers-reduced-motion`.
 
 ## Checklist before handing a plugin over
 
-- `npm run build` and `npx tsc --noEmit` pass; `rollrook-plugin validate` reports no errors.
+- `npm run build` and `npx tsc --noEmit` pass; `rollrook-plugin validate` reports no errors, and `dist/` holds every view's page.
 - Every permission the code uses is in the manifest, and nothing else is.
-- The page works in the mock host in light and dark, with the tab hidden and shown again, and shows a useful message when a call fails.
+- Every view works in the mock host in light, dark and high contrast, hidden and shown again, and shows a useful message when a call fails.
 - `npm run pack` writes the `.rrplugin`.

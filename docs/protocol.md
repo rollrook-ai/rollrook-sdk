@@ -1,6 +1,8 @@
 # The RollRook plugin protocol
 
-A RollRook plugin is a web bundle (HTML, CSS, JavaScript) that RollRook shows as a tab in its dock. Each plugin runs in a web view of its own and reaches RollRook only through the bridge described here. `@rollrook/sdk` wraps the bridge in typed calls; this document is the contract underneath, for anyone who wants to know exactly what goes over the wire. The protocol number moves only when a change breaks plugins. This is protocol 1.
+A plugin is a web bundle (HTML, CSS, JavaScript) that RollRook shows in one or more places of its stage: a tab of the dock beside Raven, RollRook's assistant, a button of the right strip opening a page in the content area, an item of the footbar, a pane in Settings, or a popover one of its views opens. Each view runs in a web view of its own and reaches RollRook only through the bridge described here, which `@rollrook/sdk` wraps in typed calls (see [AGENTS.md](../AGENTS.md) for the SDK's names). Nothing of RollRook's own code is exposed: the bridge is the whole contract, and its protocol number moves only when a change breaks a plugin.
+
+RollRook's own world clock and Token HP are plugins too, built in (`rollrook.world-clock`, `rollrook.token-hp`), each open source in a repository of its own ([rollrook-plugin-world-clock](https://github.com/rollrook-ai/rollrook-plugin-world-clock), [rollrook-plugin-token-hp](https://github.com/rollrook-ai/rollrook-plugin-token-hp)).
 
 ## The package
 
@@ -13,100 +15,136 @@ A plugin is a folder, or a `.rrplugin` file (a zip of that folder), with `rollro
   "version": "1.2.0",
   "description": "A focus timer that asks Raven to sum up each session.",
   "publisher": "octo",
-  "main": "index.html",
-  "icon": "icon.png",
+  "icon": "icon.svg",
+  "views": [
+    { "id": "panel", "slot": "dock", "entry": "index.html", "title": "Pomodoro" },
+    { "id": "timer", "slot": "footbar", "entry": "timer.html", "width": 120 },
+    { "id": "pick", "slot": "popover", "entry": "pick.html", "width": 300, "height": 360 }
+  ],
+  "settings": [
+    { "key": "minutes", "type": "number", "title": "Focus minutes", "default": 25, "min": 5, "max": 120 }
+  ],
   "permissions": ["raven", "agents.read", "net:api.github.com"],
   "minRollRook": "0.7.0",
   "repository": "https://github.com/octo/pomodoro"
 }
 ```
 
-- `id`: two or more dot-separated parts of lowercase letters, digits and dashes, the first the publisher's. It is unique in the plugin market and names the plugin's folders.
-- `version`: semantic versioning. `minRollRook` is the oldest RollRook the plugin runs in.
-- `main`: the page the tab opens, relative to the root. `icon`: a square PNG or SVG shown on the tab and in the market; optional.
-- `permissions`: what the plugin may call beyond the defaults (storage, files, ui, context). An unknown permission refuses the install. The permissions are shown when the plugin is installed and granted once there:
-  - `raven`: ask Raven, RollRook's assistant, in conversations the plugin starts or continues; they appear in Raven's list as the plugin's.
-  - `agents.read`: read the code agent sessions and the accounts' plan limits.
-  - `net:<host>`: fetch from that host over https. A leading `*.` takes its subdomains.
+Required: `id`, `name`, `version`, and `views` or `main`. Everything else is optional.
 
-## Where a plugin lives
+- `id`: two or more dot-separated parts of lowercase letters, digits and dashes, the first the publisher's; unique in the market and the name of the plugin's folders. `rollrook.` is RollRook's own.
+- `version`: semantic versioning; `minRollRook` the least RollRook it runs in.
+- `icon`: a square SVG or PNG for the market and Settings, and for a view that names none.
+- `views`: each with an `id` (lowercase letters, digits, dashes; unique in the plugin), a `slot`, an `entry` page relative to the root, and per slot:
+  - `dock`: a tab of the dock; `title`, `icon`.
+  - `sidebar`: a button of the right strip, its page shown in the content area as RollRook's own pages are; `title`, `icon` (SVG drawn in the strip's ink, or PNG).
+  - `footbar`: an item of the footbar, 24 points high; `width` in points, or `"fill"` to take the room left; `align` `leading` (default) or `trailing`; `order`, a number, lower first.
+  - `popover`: opened only by `ui.popover` from another of the plugin's views, anchored to it; `width` and `height` in points.
+  - `settings`: the plugin's own settings page, shown in Settings under Plugins below the plugin's row and the settings RollRook draws for it; `height` in points (320 when not given). At most one per plugin.
+  A plugin shows in at least one dock, sidebar or footbar view.
+- `main` (older form): a page shown as one `dock` view, `id` `main`, titled with the plugin's name. Ignored when `views` is given.
+- `settings`: settings RollRook draws for the plugin in Settings, under Plugins, each with a `key`, a `type` (`string`, `number`, `boolean`, `enum` with `options: [{ value, title }]`, or `json` for a value the plugin edits itself in a view of its own), a `title`, a `default`, and for numbers `min`, `max`, `step`. A `json` setting is not drawn; the others are. A setting that needs more than a field (a list to edit, a search) is a `json` setting the plugin's `settings` view edits.
+- `permissions`: what the plugin may call beyond the defaults (context, storage, files, settings, ui, system, plugin). Unknown permissions, and the defaults listed, refuse the install. They are shown when the plugin is installed and granted once there:
+  - `raven`: ask Raven, in conversations the plugin starts or continues, shown in Raven's list as the plugin's;
+  - `agents.read`: read the code agent sessions and the accounts' plan limits;
+  - `audio`: read and change the mixer: the sound of each app and browser tab, and its meters;
+  - `video`: show and hide a browser tab's video in the sidebar;
+  - `net:<host>`: reach that host over https and secure websockets, from the page itself (fetch, WebSocket, pictures, media, fonts, styles, frames) and through `net.fetch`; `net:*.<domain>` takes the domain's subdomains, not the domain itself; `net:*` takes every site, and is shown to the user as reaching any website.
 
-`~/Library/Application Support/RollRook/plugins/<id>/` holds `package/` (the installed files), `data/` (the plugin's files, the root of the `files` calls) and `storage.json` (the values of the `storage` calls). A plugin linked from a folder for development is served from that folder and reloads as it changes; its data lives in the same place as an installed one's.
+## Where it lives
 
-The page is served from `rollrook-plugin://<id>/`, so relative links work and nothing else on disk is reachable. Each plugin has its own website data, so one plugin's `localStorage` and cookies are not another's. Pages may not fetch the network themselves (a content security policy limits them to their own scheme); `net.fetch` goes through RollRook and its permissions.
+`~/Library/Application Support/RollRook/plugins/<id>/` holds `package/` (the installed files), `data/` (the plugin's files, the `files` calls' root), `storage.json` (the `storage` calls' values) and `settings.json` (the settings' values). A plugin linked from a folder for development is served from that folder and reloads, a little after the folder last changed, as it changes; its data lives in the same place as an installed one's. A built-in plugin is served from inside RollRook and can be turned off in Settings but not removed. `plugins.json` beside the folders lists the plugins, each with its source (built in, installed, or a linked folder), whether it is on, and the permissions granted.
 
-## The bridge
+A view's page is served from `rollrook-plugin://<id>/`, so relative links and module scripts work and nothing else on disk is reachable; RollRook's shared pictures are served from `rollrook-asset://` (below). Each plugin has its own website data store, shared by its views, so one plugin's `localStorage` and cookies are not another's. A content security policy lets pages reach the network only where their `net:` permissions reach, and never load scripts from it: every line of a plugin's code ships in its package, which is what the market checks. A page's own requests are subject to the server's CORS rules, its origin `rollrook-plugin://<id>`; `net.fetch` goes through RollRook instead, for servers that do not allow that origin.
 
-The page calls RollRook through a script message handler named `rollrook` that replies:
+A view is one page in one place: the stage on each display has its own dock, strip and footbar, so a footbar view on two displays runs twice, each instance with its own `instanceId`. Instances of a plugin share its storage, files and settings, and reach one another with `plugin.broadcast`. A view's page stays loaded while it is hidden, as when its tab is not the one shown; `visibility` says when it shows.
+
+## The bridge (protocol 1)
+
+The page calls RollRook through a `WKScriptMessageHandlerWithReply` named `rollrook`:
 
 ```js
-const result = await window.webkit.messageHandlers.rollrook.postMessage({
-    method: "storage.get",
-    params: { key: "streak" },
-});
+const result = await window.webkit.messageHandlers.rollrook.postMessage({ method: "storage.get", params: { key: "streak" } });
 ```
 
-The promise resolves with the method's result, a JSON value, or rejects with an error whose message begins with a code:
+The promise resolves with the method's result, always a JSON object, or rejects with an error whose message begins with a code: `permission:` (not granted), `invalid:` (bad parameters), `unknown:` (no such method), `failed:` (it could not be done).
 
-| Code | Meaning | SDK error |
-|---|---|---|
-| `permission:` | the permission is not granted | `PermissionError` |
-| `invalid:` | bad parameters | `InvalidParamsError` |
-| `unknown:` | no such method | `UnknownMethodError` |
-| `failed:` | it could not be done | `FailedError` |
+Before the page's own scripts run, RollRook sets `window.__rollrook = { protocol, pluginId, pluginVersion, appVersion, viewId, slot, instanceId, theme }` and a `<style id="rollrook-theme">` on `:root` with the theme's CSS variables, which it rewrites when the theme changes. It delivers events by calling `window.__rollrookEvent(name, payload)`, which the SDK defines as it loads; RollRook sends no event before the page has loaded.
 
-Before the page's own scripts run, RollRook sets `window.__rollrook = { protocol, pluginId, pluginVersion, appVersion, theme }` and a `<style>` on `:root` with the theme's CSS variables. It delivers events later by calling `window.__rollrookEvent(name, payload)`, which the SDK defines.
+### Methods
 
 | Method | Params | Result | Permission |
 |---|---|---|---|
-| `context.get` | | `{ protocol, pluginId, pluginVersion, appVersion, theme }` | |
-| `storage.get` | `{ key }` | `{ value }`, `null` when unset | |
+| `context.get` | | `{ protocol, pluginId, pluginVersion, appVersion, viewId, slot, instanceId, theme }` | |
+| `storage.get` | `{ key }` | `{ value }`, `value` `null` when unset | |
 | `storage.set` | `{ key, value }` (any JSON) | `{}` | |
 | `storage.delete` | `{ key }` | `{}` | |
 | `storage.keys` | | `{ keys }` | |
 | `files.read` | `{ path }` | `{ text }` | |
-| `files.write` | `{ path, text }` | `{}` | |
-| `files.list` | `{ path }` (`""` for the root) | `{ entries: [{ name, isDirectory, size }] }` | |
-| `files.delete` | `{ path }` | `{}` | |
+| `files.write` | `{ path, text }`, missing folders made | `{}` | |
+| `files.list` | `{ path }` (`""` for the root) | `{ entries: [{ name, isDirectory, size }] }`; `failed:` for a missing folder | |
+| `files.delete` | `{ path }`, a folder with all it holds | `{}` | |
+| `settings.get` | | `{ values }`, each key its value or its default | |
+| `settings.set` | `{ key, value }`, checked against its type | `{}` | |
+| `ui.toast` | `{ text }` | `{}` | |
+| `ui.badge` | `{ text }`: the view's tab or strip button; `""` a dot, `null` clears | `{}` | |
+| `ui.caption` | `{ text }`: a line under a `sidebar` view's button; `null` clears | `{}` | |
+| `ui.width` | `{ width }`: a `footbar` view's width in points | `{}` | |
+| `ui.height` | `{ height }`: a `settings` view's height, or a popover's, in points | `{}` | |
+| `ui.openView` | `{ viewId }`: show a `dock` or `sidebar` view | `{}` | |
+| `ui.popover` | `{ viewId }`: open a `popover` view anchored to the calling view | `{}` | |
+| `ui.closePopover` | | `{}` | |
+| `ui.openSettings` | `{ pane }`: `plugin` (this plugin's settings) or `codeAgents` | `{}` | |
+| `system.openURL` | `{ url }` (http or https), in the user's browser | `{}` | |
+| `system.searchCities` | `{ query }` | `{ cities: [{ name, timeZoneId }] }`: the Mac's time zones and Apple Maps' places, up to 8 | |
+| `plugin.broadcast` | `{ message }` (any JSON), to the plugin's other instances | `{}` | |
 | `raven.ask` | `{ prompt, conversationId? }` | `{ conversationId }` | `raven` |
-| `raven.answer` | `{ conversationId }` | `{ isRunning, answer }` | `raven` |
+| `raven.answer` | `{ conversationId }` | `{ isRunning, answer }`, `answer` `""` before any | `raven` |
 | `raven.open` | `{ conversationId }` | `{}` | `raven` |
 | `agents.list` | | `{ agents: [{ id, title, harness, state, host }] }` | `agents.read` |
-| `usage.list` | | `{ accounts: [{ harness, signedInAs, plan, limits: [{ title, usedPercent, resetsAt }] }] }` | `agents.read` |
-| `net.fetch` | `{ url, method?, headers?, body? }` | `{ status, headers, body }` (text) | `net:<host>` |
-| `ui.toast` | `{ text }` | `{}` | |
-| `ui.badge` | `{ text }` (`null` clears) | `{}` | |
+| `usage.list` | | `{ accounts, isRefreshing, nextRefreshAt }` | `agents.read` |
+| `usage.refresh` | | `{}` | `agents.read` |
+| `audio.status` | | `{ isEnabled, isPermitted }` | `audio` |
+| `audio.enable` | `{ isEnabled }`: turn the mixer on or off, as Settings does | `{}` | `audio` |
+| `audio.requestPermission` | | `{ isPermitted }`, after asking the user | `audio` |
+| `audio.list` | | `{ tracks }`; `failed:` while the mixer is off | `audio` |
+| `audio.update` | `{ target, settings }`, `settings` any of a track's settings | `{}` | `audio` |
+| `audio.reset` | `{ target }` | `{}` | `audio` |
+| `audio.meters` | `{ isOn }`: send `audio.levels` while on and the view shows | `{}` | `audio` |
+| `video.togglePicture` | `{ sessionId, tabId }` | `{}` | `video` |
+| `net.fetch` | `{ url, method?, headers?, body? }` | `{ status, headers, body }` (text, headers lowercase) | `net:<host>` |
 
-- `files` paths are relative to the plugin's data folder; `..`, absolute paths and links out of it are refused.
-- `storage` keys are strings of at most 200 characters, and the whole store is at most 5 MB.
-- `raven.ask` sends the prompt as the user would, in a new conversation, or in the one named if the plugin started it, and tells Raven it came from the plugin. `raven.answer` gives Raven's last answer in the conversation and whether a turn still runs. `raven.open` shows the conversation in Raven.
-- `resetsAt` is an ISO 8601 time or `null`.
+Values:
 
-## Events
+- `raven.ask` sends the prompt as the user would, in a new conversation or the one named if it is the plugin's own, told it came from the plugin. Right after it, `raven.answer` reports `isRunning` true until that turn has ended.
+- An agent's `harness` is `claude`, `codex` or `agy`; its `state` one of `idle`, `thinking`, `working`, `needs_approval`, `needs_input`, `compacting`, `done`, `error`, `rate_limited`, `ended` (new states may come); `host` the name of the machine it runs on.
+- An account is `{ harness, signedInAs, plan, isDefault, error, fetchedAt, limits: [{ id, title, usedPercent, resetsAt, severity }] }`; `signedInAs`, `plan`, `error`, `fetchedAt` and `resetsAt` may be `null`; times are ISO 8601; `severity` is `normal`, `warning` or `critical`. `nextRefreshAt` is the time of the next read, `null` while one runs.
+- A track is `{ target, name, iconURL, isPlaying, isCapturing, hasVideo, settings }`, `hasVideo` only on a tab's. `target` is `{ kind: "app", bundleId }` or `{ kind: "tab", sessionId, tabId }`; `iconURL` an asset URL for an app, the page's icon for a tab, or `null`. `settings` is `{ isTakenOver, isMuted, volume (0–2), pan (−1–1), isLeftInverted, isRightInverted, isSwapped, width (0–2), isEqualizerEnabled, equalizerGains (ten, −12–12 dB, at 32, 64, 125, 250, 500, 1k, 2k, 4k, 8k, 16k Hz), reverbRoom (one of `smallRoom`, `mediumRoom`, `largeRoom`, `mediumHall`, `largeHall`, `plate`, `cathedral`), reverbMix (0–1) }`. Settings are clamped as they are taken; a name not among them is `invalid:`.
+- `files` paths are relative to the plugin's data folder; `..`, absolute paths and links out of it are refused. `storage` keys are strings of at most 200 characters, its whole file at most 5 MB.
+
+### Events
 
 | Event | Payload |
 |---|---|
-| `theme` | the theme, as in `context.get`, when the user's theme changes |
-| `visibility` | `{ isShown }` as the plugin's tab is shown or hidden |
+| `theme` | the theme, as in `context.get`, when it changes |
+| `visibility` | `{ isShown }` as the view is shown or hidden |
+| `settings.changed` | `{ values }` when a setting changes, in Settings or by `settings.set` |
+| `message` | `{ fromViewId, fromInstanceId, message }` from `plugin.broadcast` |
 | `raven.turn` | `{ conversationId, isRunning, answer }` as a conversation the plugin started changes |
+| `audio.tracks` | `{ tracks }` when a track comes, goes or changes (`audio`) |
+| `audio.levels` | `{ levels: [{ key, left, right }] }`, about 30 times a second while meters are on and the view shows; `key` is `app:<bundleId>` or `tab:<sessionId>:<tabId>`, levels 0–1 peaks (`audio`) |
+| `usage.changed` | as `usage.list`'s result, after each read (`agents.read`) |
 
-## The theme
+The theme is `{ isDark, isHighContrast, colors }`, `colors` holding `background`, `surface`, `sidebar`, `text`, `secondaryText`, `tertiaryText`, `separator`, `accent`, `onAccent`, `caution`, `segment` (a seven-segment display's lit color), each a CSS color. The same are set as `--rr-background`, `--rr-surface`, `--rr-sidebar`, `--rr-text`, `--rr-secondary-text`, `--rr-tertiary-text`, `--rr-separator`, `--rr-accent`, `--rr-on-accent`, `--rr-caution` and `--rr-segment`, with `--rr-font` the system font and `color-scheme` set.
 
-The theme is `{ isDark, colors: { background, surface, text, secondaryText, tertiaryText, separator, accent, caution } }`, each a CSS color. The same colors are set as CSS variables on `:root`:
+### Assets
 
-| Color | Variable |
-|---|---|
-| `background` | `--rr-background` |
-| `surface` | `--rr-surface` |
-| `text` | `--rr-text` |
-| `secondaryText` | `--rr-secondary-text` |
-| `tertiaryText` | `--rr-tertiary-text` |
-| `separator` | `--rr-separator` |
-| `accent` | `--rr-accent` |
-| `caution` | `--rr-caution` |
+`rollrook-asset://` serves pictures every plugin may show:
 
-`--rr-font` holds the system font. `@rollrook/sdk/theme.css` styles a page with these variables.
+- `rollrook-asset://harness/<claude|codex|agy>.png`: each code agent's mark, in its colors;
+- `rollrook-asset://icon/<name>.svg`: RollRook's interface icons (those of Lucide's it ships, by Lucide's names), drawn in `currentColor`;
+- `rollrook-asset://app-icon/<bundleId>.png`: an app's icon.
 
 ## Linking a folder for development
 
-`rollrook-plugin dev` builds the plugin as it changes and opens `rollrook://plugins/link?path=<absolute folder>`. RollRook shows the plugin's permissions and, once the user allows them, adds it as a linked plugin and opens its tab. RollRook's Settings, under Plugins, lists the plugins with Reload, Remove and Install from File.
+`rollrook-plugin dev` builds the plugin as it changes and opens `rollrook://plugins/link?path=<absolute folder>`; RollRook shows the plugin's permissions, and once the user allows them, adds it as a linked plugin and shows its first view. Settings, under Plugins, lists the plugins with their settings, Turn Off, Reload, Remove, Link Folder… and Install from File….
