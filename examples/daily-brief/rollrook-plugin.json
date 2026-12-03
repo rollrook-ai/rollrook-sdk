@@ -4,9 +4,19 @@
   "version": "0.1.0",
   "description": "Asks Raven to sum up your code agents and plan limits.",
   "publisher": "example",
-  "main": "index.html",
+  "views": [
+    {
+      "id": "brief",
+      "slot": "dock",
+      "entry": "index.html",
+      "title": "Daily Brief"
+    }
+  ],
   "icon": "icon.svg",
-  "permissions": ["raven", "agents.read"],
+  "permissions": [
+    "raven",
+    "agents.read"
+  ],
   "minRollRook": "0.7.0",
   "repository": "https://github.com/rollrook-ai/rollrook-sdk"
 }

@@ -4,7 +4,14 @@
   "version": "0.1.0",
   "description": "A starting point for a RollRook plugin.",
   "publisher": "local",
-  "main": "index.html",
+  "views": [
+    {
+      "id": "panel",
+      "slot": "dock",
+      "entry": "index.html",
+      "title": "Basic"
+    }
+  ],
   "icon": "icon.svg",
   "permissions": [],
   "minRollRook": "0.7.0"

@@ -1,7 +1,7 @@
 import "@rollrook/sdk/theme.css";
 import "./style.css";
 import { PermissionError, RollRookError, agents, events, raven, storage, theme, usage } from "@rollrook/sdk";
-import type { AgentSession, JsonValue, RavenAnswer, UsageAccount, UsageLimit } from "@rollrook/sdk";
+import type { AgentHarness, AgentSession, JsonValue, RavenAnswer, UsageAccount, UsageLimit, UsageSnapshot } from "@rollrook/sdk";
 import manifest from "../rollrook-plugin.json";
 
 if (import.meta.env.DEV) {
@@ -19,11 +19,10 @@ interface SavedBrief {
 class DailyBriefPlugin {
     static readonly BRIEF_KEY = "brief";
     static readonly REFRESH_INTERVAL_MS = 60_000;
-    static readonly CAUTION_PERCENT = 80;
-    static readonly map_harness_names: Record<string, string> = {
-        "claude-code": "Claude Code",
-        "codex": "Codex",
-        "antigravity": "Antigravity",
+    static readonly map_harness_names: Record<AgentHarness, string> = {
+        claude: "Claude Code",
+        codex: "Codex",
+        agy: "Antigravity",
     };
 
     private list_agents: AgentSession[] = [];
@@ -41,6 +40,10 @@ class DailyBriefPlugin {
         DailyBriefPlugin.element("brief").addEventListener("click", DailyBriefPlugin.handler(() => this.brief()));
         DailyBriefPlugin.element("open-raven").addEventListener("click", DailyBriefPlugin.handler(() => this.open_in_raven()));
         events.on("visibility", (change) => this.follow_visibility(change.is_shown));
+        events.on("usage.changed", (snapshot: UsageSnapshot) => {
+            this.list_accounts = snapshot.list_accounts;
+            this.render_accounts();
+        });
         this.follow_visibility(true);
     }
 
@@ -55,9 +58,9 @@ class DailyBriefPlugin {
     }
 
     private async refresh(): Promise<void> {
-        const [list_agents, list_accounts] = await Promise.all([agents.list(), usage.list()]);
+        const [list_agents, snapshot] = await Promise.all([agents.list(), usage.list()]);
         this.list_agents = list_agents;
-        this.list_accounts = list_accounts;
+        this.list_accounts = snapshot.list_accounts;
         this.render_agents();
         this.render_accounts();
     }
@@ -69,7 +72,7 @@ class DailyBriefPlugin {
         }
         try {
             await this.refresh();
-            this.render_answer({ is_running: true, answer: undefined });
+            this.render_answer({ is_running: true, answer: "" });
             const conversation_id = await raven.ask(this.prompt());
             this.conversation_id = conversation_id;
             const answer = await raven.wait(conversation_id, {
@@ -78,7 +81,7 @@ class DailyBriefPlugin {
             this.render_answer(answer);
             await storage.set(DailyBriefPlugin.BRIEF_KEY, {
                 conversation_id,
-                answer: answer.answer ?? "",
+                answer: answer.answer,
             });
         } finally {
             if (button instanceof HTMLButtonElement) {
@@ -95,7 +98,7 @@ class DailyBriefPlugin {
 
     private prompt(): string {
         const list_agent_lines = this.list_agents.map(
-            (agent) => `- ${DailyBriefPlugin.harness_name(agent.harness)}: "${agent.title}", ${agent.state}${agent.host === undefined ? "" : ` on ${agent.host}`}`,
+            (agent) => `- ${DailyBriefPlugin.harness_name(agent.harness)}: "${agent.title}", ${DailyBriefPlugin.state_text(agent.state).toLowerCase()} on ${agent.host}`,
         );
         const list_limit_lines = this.list_accounts.flatMap((account) => account.list_limits.map(
             (limit) => `- ${DailyBriefPlugin.harness_name(account.harness)} ${limit.title}: ${Math.round(limit.used_percent)}% used${DailyBriefPlugin.reset_text(limit)}`,
@@ -113,7 +116,7 @@ class DailyBriefPlugin {
 
     private render_answer(answer: RavenAnswer): void {
         const element = DailyBriefPlugin.element("answer");
-        element.textContent = answer.answer ?? "";
+        element.textContent = answer.answer;
         element.classList.toggle("is-running", answer.is_running);
         element.classList.toggle("is-final", !answer.is_running);
         DailyBriefPlugin.element("open-raven").hidden = this.conversation_id === undefined;
@@ -125,10 +128,10 @@ class DailyBriefPlugin {
             const title = document.createElement("span");
             title.className = "agent-title rr-grow";
             title.textContent = agent.title;
-            title.title = `${DailyBriefPlugin.harness_name(agent.harness)}${agent.host === undefined ? "" : ` on ${agent.host}`}`;
+            title.title = `${DailyBriefPlugin.harness_name(agent.harness)} on ${agent.host}`;
             const state = document.createElement("span");
-            state.className = agent.state === "waiting" ? "state is-waiting" : "state";
-            state.textContent = agent.state.charAt(0).toUpperCase() + agent.state.slice(1);
+            state.className = agent.state.startsWith("needs_") ? "state is-waiting" : "state";
+            state.textContent = DailyBriefPlugin.state_text(agent.state);
             row.append(title, state);
             return row;
         });
@@ -162,7 +165,7 @@ class DailyBriefPlugin {
         value.className = "rr-secondary";
         value.textContent = `${Math.round(limit.used_percent)}%${DailyBriefPlugin.reset_text(limit)}`;
         const meter = document.createElement("div");
-        meter.className = limit.used_percent >= DailyBriefPlugin.CAUTION_PERCENT ? "rr-meter rr-caution" : "rr-meter";
+        meter.className = limit.severity === "normal" ? "rr-meter" : "rr-meter rr-caution";
         const fill = document.createElement("span");
         fill.style.width = "0%";
         meter.append(fill);
@@ -181,8 +184,13 @@ class DailyBriefPlugin {
         return `, resets ${time}`;
     }
 
-    private static harness_name(harness: string): string {
-        return DailyBriefPlugin.map_harness_names[harness] ?? harness;
+    private static harness_name(harness: AgentHarness): string {
+        return DailyBriefPlugin.map_harness_names[harness];
+    }
+
+    private static state_text(state: string): string {
+        const words = state.replaceAll("_", " ");
+        return words.charAt(0).toUpperCase() + words.slice(1);
     }
 
     private static parse_brief(value: JsonValue | undefined): SavedBrief | undefined {

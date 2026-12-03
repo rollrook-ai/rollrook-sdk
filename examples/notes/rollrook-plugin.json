@@ -4,7 +4,14 @@
   "version": "0.1.0",
   "description": "Plain-text notes kept beside your work.",
   "publisher": "example",
-  "main": "index.html",
+  "views": [
+    {
+      "id": "notes",
+      "slot": "dock",
+      "entry": "index.html",
+      "title": "Notes"
+    }
+  ],
   "icon": "icon.svg",
   "permissions": [],
   "minRollRook": "0.7.0",
