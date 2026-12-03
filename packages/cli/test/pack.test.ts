@@ -82,7 +82,7 @@ describe("Scaffolder", () => {
         const package_json: unknown = JSON.parse(readFileSync(join(result.dir, "package.json"), "utf8"));
         expect(package_json).toMatchObject({
             name: "octo-timer",
-            dependencies: { "@rollrook/sdk": `^${Scaffolder.own_version()}` },
+            dependencies: { "@rollrook-ai/sdk": `^${Scaffolder.own_version()}` },
         });
         expect(readFileSync(join(result.dir, "index.html"), "utf8")).toContain("<title>My Timer</title>");
     });

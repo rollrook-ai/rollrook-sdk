@@ -1,10 +1,10 @@
-import "@rollrook/sdk/theme.css";
+import "@rollrook-ai/sdk/theme.css";
 import "./style.css";
-import { RollRookError, context, events, storage, theme, ui } from "@rollrook/sdk";
+import { RollRookError, context, events, storage, theme, ui } from "@rollrook-ai/sdk";
 import manifest from "../rollrook-plugin.json";
 
 if (import.meta.env.DEV) {
-    const { MockHost } = await import("@rollrook/sdk/mock");
+    const { MockHost } = await import("@rollrook-ai/sdk/mock");
     MockHost.install({ manifest });
 }
 

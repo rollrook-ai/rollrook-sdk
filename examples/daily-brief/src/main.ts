@@ -1,11 +1,11 @@
-import "@rollrook/sdk/theme.css";
+import "@rollrook-ai/sdk/theme.css";
 import "./style.css";
-import { PermissionError, RollRookError, agents, events, raven, storage, theme, usage } from "@rollrook/sdk";
-import type { AgentHarness, AgentSession, JsonValue, RavenAnswer, UsageAccount, UsageLimit, UsageSnapshot } from "@rollrook/sdk";
+import { PermissionError, RollRookError, agents, events, raven, storage, theme, usage } from "@rollrook-ai/sdk";
+import type { AgentHarness, AgentSession, JsonValue, RavenAnswer, UsageAccount, UsageLimit, UsageSnapshot } from "@rollrook-ai/sdk";
 import manifest from "../rollrook-plugin.json";
 
 if (import.meta.env.DEV) {
-    const { MockHost } = await import("@rollrook/sdk/mock");
+    const { MockHost } = await import("@rollrook-ai/sdk/mock");
     MockHost.install({ manifest });
 }
 

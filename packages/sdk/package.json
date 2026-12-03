@@ -1,12 +1,12 @@
 {
-  "name": "@rollrook/sdk",
+  "name": "@rollrook-ai/sdk",
   "version": "0.1.0",
   "description": "Typed bridge, theme and mock host for RollRook plugins.",
   "license": "MIT",
   "type": "module",
   "repository": {
     "type": "git",
-    "url": "https://github.com/rollrook-ai/rollrook-sdk",
+    "url": "git+https://github.com/rollrook-ai/rollrook-sdk.git",
     "directory": "packages/sdk"
   },
   "exports": {

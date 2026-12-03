@@ -1,6 +1,6 @@
 # RollRook plugin
 
-A RollRook plugin built with Vite, TypeScript and `@rollrook/sdk`. It shows as a tab in RollRook's dock.
+A RollRook plugin built with Vite, TypeScript and `@rollrook-ai/sdk`. It shows as a tab in RollRook's dock.
 
 ## Usage
 

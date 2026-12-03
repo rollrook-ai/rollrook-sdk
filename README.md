@@ -1,10 +1,10 @@
 # RollRook plugin SDK
 
-Tools for building RollRook plugins: web pages that RollRook shows in its dock, right strip, footbar, popovers and Settings, with access to storage, files, settings, Raven (RollRook's assistant), your code agent sessions and their plan limits, and the mixer. It holds the typed SDK (`@rollrook/sdk`), the command line that creates, links and packs plugins (`@rollrook/plugin-cli`), a starter template and two example plugins; RollRook's own world clock and Token HP are built the same way, in [rollrook-plugin-world-clock](https://github.com/rollrook-ai/rollrook-plugin-world-clock) and [rollrook-plugin-token-hp](https://github.com/rollrook-ai/rollrook-plugin-token-hp).
+Tools for building RollRook plugins: web pages that RollRook shows in its dock, right strip, footbar, popovers and Settings, with access to storage, files, settings, Raven (RollRook's assistant), your code agent sessions and their plan limits, and the mixer. It holds the typed SDK (`@rollrook-ai/sdk`), the command line that creates, links and packs plugins (`@rollrook-ai/plugin-cli`), a starter template and two example plugins; RollRook's own world clock and Token HP are built the same way, in [rollrook-plugin-world-clock](https://github.com/rollrook-ai/rollrook-plugin-world-clock) and [rollrook-plugin-token-hp](https://github.com/rollrook-ai/rollrook-plugin-token-hp).
 
 ## Usage
 
-    npx @rollrook/plugin-cli create my-plugin --id yourname.my-plugin
+    npx @rollrook-ai/plugin-cli create my-plugin --id yourname.my-plugin
     cd my-plugin
     npm install
     npm run dev     # develop in the browser against the mock host
@@ -14,8 +14,8 @@ Tools for building RollRook plugins: web pages that RollRook shows in its dock, 
 Install the `.rrplugin` file in RollRook's Settings, under Plugins, with Install from File.
 
 ```ts
-import "@rollrook/sdk/theme.css";
-import { raven, storage } from "@rollrook/sdk";
+import "@rollrook-ai/sdk/theme.css";
+import { raven, storage } from "@rollrook-ai/sdk";
 
 await storage.set("streak", 3);
 const conversation_id = await raven.ask("Sum up what my agents did today.");

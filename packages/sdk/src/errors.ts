@@ -123,7 +123,7 @@ export class BridgeUnavailableError extends RollRookError {
     constructor(method: string) {
         super(
             "unavailable",
-            "not running inside RollRook; install the mock host from @rollrook/sdk/mock to develop in a browser",
+            "not running inside RollRook; install the mock host from @rollrook-ai/sdk/mock to develop in a browser",
             method,
         );
         this.name = "BridgeUnavailableError";

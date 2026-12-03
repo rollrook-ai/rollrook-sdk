@@ -33,8 +33,8 @@ export class Scaffolder {
 
     /** The SDK's packages a new plugin depends on, with the section each is in; they move in lockstep. */
     static readonly map_pinned_packages: Record<string, string> = {
-        "@rollrook/sdk": "dependencies",
-        "@rollrook/plugin-cli": "devDependencies",
+        "@rollrook-ai/sdk": "dependencies",
+        "@rollrook-ai/plugin-cli": "devDependencies",
     };
 
     /**
