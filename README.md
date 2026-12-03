@@ -1,6 +1,6 @@
 # RollRook plugin SDK
 
-Tools for building RollRook plugins: web pages that RollRook shows in its dock, right strip, footbar, popovers and Settings, with access to storage, files, settings, Raven (RollRook's assistant), your code agent sessions and their plan limits, and the mixer. It holds the typed SDK (`@rollrook-ai/sdk`), the command line that creates, links and packs plugins (`@rollrook-ai/plugin-cli`), a starter template and two example plugins; RollRook's own world clock and Token HP are built the same way, in [rollrook-plugin-world-clock](https://github.com/rollrook-ai/rollrook-plugin-world-clock) and [rollrook-plugin-token-hp](https://github.com/rollrook-ai/rollrook-plugin-token-hp).
+Tools for building RollRook plugins: web pages that RollRook shows in its dock, right strip, footbar, popovers and Settings, with access to storage, files, settings, Raven (RollRook's assistant), your code agent sessions and their plan limits, and the mixer. It holds the typed SDK (`@rollrook-ai/sdk`), the command line that creates, links, packs and publishes plugins (`@rollrook-ai/plugin-cli`), a starter template and two example plugins; RollRook's own world clock and Token HP are built the same way, in [rollrook-plugin-world-clock](https://github.com/rollrook-ai/rollrook-plugin-world-clock) and [rollrook-plugin-token-hp](https://github.com/rollrook-ai/rollrook-plugin-token-hp).
 
 ## Usage
 
@@ -11,7 +11,10 @@ Tools for building RollRook plugins: web pages that RollRook shows in its dock, 
     npm run link    # build on every change and link the plugin into RollRook
     npm run pack    # write yourname.my-plugin-0.1.0.rrplugin
 
-Install the `.rrplugin` file in RollRook's Settings, under Plugins, with Install from File.
+Install the `.rrplugin` file in RollRook's Settings, under Plugins, with Install from File, or publish it to the plugin market on rollrook.com:
+
+    npx rollrook-plugin login       # approve the code in the browser, once
+    npm run publish:market          # build, check, pack and upload
 
 ```ts
 import "@rollrook-ai/sdk/theme.css";
@@ -22,7 +25,7 @@ const conversation_id = await raven.ask("Sum up what my agents did today.");
 const { answer } = await raven.wait(conversation_id);
 ```
 
-See [AGENTS.md](AGENTS.md) for the full API and the permissions, [docs/protocol.md](docs/protocol.md) for the bridge underneath, and [examples/](examples/) for working plugins.
+See [AGENTS.md](AGENTS.md) for the full API and the permissions, [docs/protocol.md](docs/protocol.md) for the bridge underneath, [docs/market.md](docs/market.md) for the plugin market, and [examples/](examples/) for working plugins.
 
 To work on the SDK itself:
 
