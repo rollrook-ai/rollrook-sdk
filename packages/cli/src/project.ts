@@ -154,7 +154,7 @@ export class PluginProject {
         const out_dir = this.package_folder();
         const list_names = [
             ManifestValidator.MANIFEST_FILE,
-            ...RollRookVite.icons(ManifestValidator.read(this.root).manifest),
+            ...RollRookVite.files(ManifestValidator.read(this.root).manifest),
         ];
         for (const name of list_names) {
             const target = join(out_dir, name);

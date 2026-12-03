@@ -257,4 +257,119 @@ describe("ManifestValidator", () => {
             ]))).toEqual(["settings[1].key"]);
         });
     });
+
+    describe("background view and contributions", () => {
+        const TOOL = {
+            name: "add_task",
+            description: "Add a task.",
+            input: { type: "object", properties: { title: { type: "string" } }, required: ["title"] },
+        };
+        const CONTRIBUTING = {
+            id: "octo.tasks",
+            name: "Tasks",
+            version: "1.0.0",
+            views: [
+                { id: "list", slot: "dock", entry: "dock.html", title: "Tasks" },
+                { id: "worker", slot: "background", entry: "background.html" },
+            ],
+            contributes: {
+                calendar: { title: "Tasks" },
+                raven: {
+                    tools: [TOOL, { ...TOOL, name: "delete_task", description: "Delete a task.", confirm: true }],
+                    skill: "skill.md",
+                },
+            },
+        };
+
+        it("reads a background view, the calendar, the tools and the skill", () => {
+            const report = ManifestValidator.check(CONTRIBUTING);
+            expect(report.list_problems).toEqual([]);
+            expect(report.manifest?.list_views.map((view) => view.slot)).toEqual(["dock", "background"]);
+            expect(report.manifest?.contributes).toEqual({
+                calendar_title: "Tasks",
+                list_tools: [
+                    { name: "add_task", description: "Add a task.", input: TOOL.input, is_confirmed: false },
+                    { name: "delete_task", description: "Delete a task.", input: TOOL.input, is_confirmed: true },
+                ],
+                skill: "skill.md",
+            });
+        });
+
+        it("takes a tool without input as one taking an object, and refuses too many tools or a long title", () => {
+            const report = ManifestValidator.check({ ...CONTRIBUTING, contributes: { raven: { tools: [{ name: "list_groups", description: "List." }] } } });
+            expect(report.manifest?.contributes.list_tools[0]?.input).toEqual({ type: "object" });
+            const list_tools = Array.from({ length: 41 }, (_, index) => ({ ...TOOL, name: `tool_${index}` }));
+            expect(errors_of({ ...CONTRIBUTING, contributes: { raven: { tools: list_tools } } })).toEqual(["contributes.raven.tools"]);
+            expect(errors_of({ ...CONTRIBUTING, contributes: { calendar: { title: "x".repeat(41) } } })).toEqual(["contributes.calendar"]);
+        });
+
+        it("has no contributions when the manifest names none", () => {
+            expect(ManifestValidator.check(VALID).manifest?.contributes).toEqual({
+                calendar_title: undefined,
+                list_tools: [],
+                skill: undefined,
+            });
+        });
+
+        it("checks that the skill exists in the folder", () => {
+            writeFileSync(join(folder, "dock.html"), "");
+            writeFileSync(join(folder, "background.html"), "");
+            expect(errors_of(CONTRIBUTING, folder)).toEqual(["contributes.raven.skill"]);
+            writeFileSync(join(folder, "skill.md"), "# Tasks");
+            expect(errors_of(CONTRIBUTING, folder)).toEqual([]);
+        });
+
+        it.each([
+            [{ ...TOOL, name: "addTask" }, "contributes.raven.tools[0].name"],
+            [{ ...TOOL, description: "" }, "contributes.raven.tools[0].description"],
+            [{ ...TOOL, input: { type: "string" } }, "contributes.raven.tools[0].input"],
+            [{ ...TOOL, input: [] }, "contributes.raven.tools[0].input"],
+            [{ ...TOOL, confirm: "yes" }, "contributes.raven.tools[0].confirm"],
+            [{ ...TOOL, name: "add__task" }, "contributes.raven.tools[0].name"],
+            [{ ...TOOL, name: "add_task_" }, "contributes.raven.tools[0].name"],
+            [{ ...TOOL, name: `a${"_b".repeat(16)}` }, "contributes.raven.tools[0].name"],
+        ])("refuses the tool %j", (tool, field) => {
+            expect(errors_of({ ...CONTRIBUTING, contributes: { raven: { tools: [tool] } } })).toEqual([field]);
+        });
+
+        it("refuses two tools with one name, a skill that is not Markdown and a calendar without a title", () => {
+            expect(errors_of({
+                ...CONTRIBUTING,
+                contributes: {
+                    calendar: {},
+                    raven: { tools: [TOOL, TOOL], skill: "skill.txt" },
+                },
+            })).toEqual(["contributes.calendar", "contributes.raven.tools[1].name", "contributes.raven.skill"]);
+        });
+
+        it("needs a background view for tools, warns without one for the calendar, and takes only one", () => {
+            const list_views = [{ id: "list", slot: "dock", entry: "dock.html" }];
+            const report = ManifestValidator.check({ ...CONTRIBUTING, views: list_views });
+            expect(report.list_problems.map((problem) => [problem.field, problem.severity])).toEqual([
+                ["contributes.calendar", "warning"],
+                ["contributes.raven.tools", "error"],
+            ]);
+            expect(errors_of({
+                ...CONTRIBUTING,
+                views: [...CONTRIBUTING.views, { id: "worker-2", slot: "background", entry: "b.html" }],
+            })).toEqual(["views"]);
+            expect(errors_of({
+                ...CONTRIBUTING,
+                views: [{ id: "worker", slot: "background", entry: "background.html" }],
+                contributes: {},
+            })).toEqual(["views"]);
+        });
+
+        it("warns about a background view's fields and unknown contributions", () => {
+            const report = ManifestValidator.check({
+                ...CONTRIBUTING,
+                views: [CONTRIBUTING.views[0], { id: "worker", slot: "background", entry: "background.html", title: "Worker" }],
+                contributes: { ...CONTRIBUTING.contributes, menus: [] },
+            });
+            expect(report.list_problems.map((problem) => [problem.field, problem.severity])).toEqual([
+                ["views[1].title", "warning"],
+                ["contributes.menus", "warning"],
+            ]);
+        });
+    });
 });

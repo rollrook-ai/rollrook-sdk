@@ -12,8 +12,8 @@ export interface RollRookViteOptions {
 
 /**
  * Builds a RollRook plugin with Vite: takes every view's entry page as an
- * input, emits `rollrook-plugin.json` and the icons it names into the
- * output, rebuilds when they change, and stops the build when the manifest
+ * input, emits `rollrook-plugin.json`, the icons and the assistant's skill
+ * file it names into the output, rebuilds when they change, and stops the build when the manifest
  * has errors.
  */
 export class RollRookVite {
@@ -58,8 +58,8 @@ export class RollRookVite {
                     }
                     this.warn(line);
                 }
-                for (const icon of RollRookVite.icons(report.manifest)) {
-                    this.addWatchFile(join(root, icon));
+                for (const file of RollRookVite.files(report.manifest)) {
+                    this.addWatchFile(join(root, file));
                 }
             },
             generateBundle(): void {
@@ -72,12 +72,12 @@ export class RollRookVite {
                     fileName: ManifestValidator.MANIFEST_FILE,
                     source: readFileSync(join(root, ManifestValidator.MANIFEST_FILE), "utf8"),
                 });
-                for (const icon of RollRookVite.icons(manifest)) {
-                    if (!(public_dir !== "" && existsSync(join(public_dir, icon)))) {
+                for (const file of RollRookVite.files(manifest)) {
+                    if (!(public_dir !== "" && existsSync(join(public_dir, file)))) {
                         this.emitFile({
                             type: "asset",
-                            fileName: icon,
-                            source: readFileSync(join(root, icon)),
+                            fileName: file,
+                            source: readFileSync(join(root, file)),
                         });
                     }
                 }
@@ -99,6 +99,19 @@ export class RollRookVite {
             map_inputs[name] = resolve(folder, view.entry);
         }
         return map_inputs;
+    }
+
+    /**
+     * @param manifest - the plugin's manifest, or undefined
+     * @returns the files besides the pages the package needs: the icons and the assistant's skill, each once
+     */
+    static files(manifest: PluginManifest | undefined): string[] {
+        const list_files = RollRookVite.icons(manifest);
+        const skill = manifest?.contributes.skill;
+        if (skill !== undefined && !list_files.includes(skill)) {
+            list_files.push(skill);
+        }
+        return list_files;
     }
 
     /**

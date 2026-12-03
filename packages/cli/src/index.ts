@@ -2,9 +2,11 @@ export { Cli } from "./cli.js";
 export { CliError } from "./errors.js";
 export { ManifestValidator } from "./manifest.js";
 export type {
+    AssistantTool,
     ManifestCheckOptions,
     ManifestProblem,
     ManifestReport,
+    PluginContributions,
     PluginManifest,
     PluginSetting,
     PluginView,

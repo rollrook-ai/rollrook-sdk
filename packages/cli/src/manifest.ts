@@ -1,8 +1,8 @@
 import { existsSync, readFileSync, statSync } from "node:fs";
 import { extname, isAbsolute, join } from "node:path";
 
-/** Where a view shows in RollRook's stage. */
-export type ViewSlot = "dock" | "sidebar" | "footbar" | "popover" | "settings";
+/** Where a view shows in RollRook's stage; a `background` view is a hidden page kept loaded while the plugin is on. */
+export type ViewSlot = "dock" | "sidebar" | "footbar" | "popover" | "settings" | "background";
 
 /** One view of a plugin: a page in one place of the stage. */
 export interface PluginView {
@@ -46,6 +46,27 @@ export interface PluginSetting {
     step: number | undefined;
 }
 
+/** A tool the plugin offers RollRook's assistant, answered in its background view. */
+export interface AssistantTool {
+    /** snake_case, unique in the plugin. */
+    name: string;
+    /** What the tool does and when to use it, for the assistant. */
+    description: string;
+    /** The JSON Schema of its input; `{ type: "object" }` when the manifest gives none. */
+    input: Record<string, unknown>;
+    /** Whether the user approves each call, after a preview, before it runs. */
+    is_confirmed: boolean;
+}
+
+/** What a plugin adds to RollRook beyond its views: `contributes` in the manifest. */
+export interface PluginContributions {
+    /** The plugin's items in RollRook's calendar, under this title; undefined when it shows none. */
+    calendar_title: string | undefined;
+    list_tools: AssistantTool[];
+    /** A Markdown file inside the plugin teaching the assistant to use the tools. */
+    skill: string | undefined;
+}
+
 /** A plugin's `rollrook-plugin.json`, with the SDK's names. */
 export interface PluginManifest {
     id: string;
@@ -60,6 +81,7 @@ export interface PluginManifest {
     list_views: PluginView[];
     list_settings: PluginSetting[];
     list_permissions: string[];
+    contributes: PluginContributions;
     min_rollrook: string | undefined;
     repository: string | undefined;
 }
@@ -111,7 +133,7 @@ export class ManifestValidator {
     static readonly VIEW_ID_PATTERN = /^[a-z0-9-]+$/;
 
     /** The slots a view may show in. */
-    static readonly LIST_SLOTS: readonly ViewSlot[] = ["dock", "sidebar", "footbar", "popover", "settings"];
+    static readonly LIST_SLOTS: readonly ViewSlot[] = ["dock", "sidebar", "footbar", "popover", "settings", "background"];
 
     /** The fields each slot takes besides `id`, `slot` and `entry`. */
     static readonly map_slot_fields: Record<ViewSlot, string[]> = {
@@ -120,7 +142,29 @@ export class ManifestValidator {
         footbar: ["width", "align", "order"],
         popover: ["width", "height"],
         settings: ["height"],
+        background: [],
     };
+
+    /** A tool's name: snake_case words of lowercase letters and digits joined by single underscores, a letter first. */
+    static readonly TOOL_NAME_PATTERN = /^[a-z][a-z0-9]*(?:_[a-z0-9]+)*$/;
+
+    /** The longest a tool's name may be; RollRook prefixes it with the plugin's name for the assistant. */
+    static readonly TOOL_NAME_MAX_LENGTH = 32;
+
+    /** The most tools a plugin may give the assistant. */
+    static readonly TOOL_LIMIT = 40;
+
+    /** The longest the calendar layer's title may be. */
+    static readonly CALENDAR_TITLE_MAX_LENGTH = 40;
+
+    /** The fields `contributes` takes. */
+    static readonly LIST_CONTRIBUTION_FIELDS = ["calendar", "raven"];
+
+    /** The fields a tool takes. */
+    static readonly LIST_TOOL_FIELDS = ["name", "description", "input", "confirm"];
+
+    /** The extension of the assistant's skill file. */
+    static readonly SKILL_EXTENSION = ".md";
 
     /** The slots a plugin needs at least one view in: the others are opened from those. */
     static readonly LIST_STANDING_SLOTS: readonly ViewSlot[] = ["dock", "sidebar", "footbar"];
@@ -167,6 +211,7 @@ export class ManifestValidator {
         "views",
         "settings",
         "permissions",
+        "contributes",
         "minRollRook",
         "repository",
     ];
@@ -292,6 +337,7 @@ export class ManifestValidator {
         }
         const list_settings = this.check_settings();
         const list_permissions = this.check_permissions();
+        const contributes = this.check_contributes(list_views);
         const min_rollrook = this.text_field("minRollRook", false);
         if (min_rollrook !== undefined && !ManifestValidator.SEMVER_PATTERN.test(min_rollrook)) {
             this.error("minRollRook", `${min_rollrook} is not a semantic version`);
@@ -327,6 +373,7 @@ export class ManifestValidator {
                 list_views,
                 list_settings,
                 list_permissions,
+                contributes,
                 min_rollrook,
                 repository,
             },
@@ -414,6 +461,10 @@ export class ManifestValidator {
         const list_settings_views = list_views.filter((view: PluginView) => view.slot === "settings");
         if (list_settings_views.length > 1) {
             this.error("views", "may have only one settings view");
+        }
+        const list_background_views = list_views.filter((view: PluginView) => view.slot === "background");
+        if (list_background_views.length > 1) {
+            this.error("views", "may have only one background view");
         }
         return list_views;
     }
@@ -661,6 +712,146 @@ export class ManifestValidator {
             return value.every((item: unknown) => ManifestValidator.is_json(item));
         }
         return typeof value === "object" && Object.values(value).every((item: unknown) => ManifestValidator.is_json(item));
+    }
+
+    private check_contributes(list_views: PluginView[]): PluginContributions {
+        const contributes: PluginContributions = {
+            calendar_title: undefined,
+            list_tools: [],
+            skill: undefined,
+        };
+        const raw = this.record["contributes"];
+        if (raw === undefined) {
+            return contributes;
+        }
+        if (typeof raw !== "object" || raw === null || Array.isArray(raw)) {
+            this.error("contributes", "must be an object");
+            return contributes;
+        }
+        const record: Record<string, unknown> = { ...raw };
+        for (const key of Object.keys(record)) {
+            if (!ManifestValidator.LIST_CONTRIBUTION_FIELDS.includes(key)) {
+                this.warning(`contributes.${key}`, "is not something a plugin contributes and is ignored");
+            }
+        }
+        const has_background = list_views.some((view: PluginView) => view.slot === "background");
+        const calendar = record["calendar"];
+        if (calendar !== undefined) {
+            const title = typeof calendar === "object" && calendar !== null && !Array.isArray(calendar)
+                ? Reflect.get(calendar, "title")
+                : undefined;
+            if (typeof title !== "string" || title.trim() === "" || title.length > ManifestValidator.CALENDAR_TITLE_MAX_LENGTH) {
+                this.error("contributes.calendar", `must be { title }, 1 to ${ManifestValidator.CALENDAR_TITLE_MAX_LENGTH} characters, the layer RollRook shows the plugin's items under`);
+            } else {
+                contributes.calendar_title = title;
+                if (!has_background) {
+                    this.warning("contributes.calendar", "has no background view to follow calendar.move and keep the items published while no view shows");
+                }
+            }
+        }
+        const raven = record["raven"];
+        if (raven !== undefined) {
+            if (typeof raven !== "object" || raven === null || Array.isArray(raven)) {
+                this.error("contributes.raven", "must be { tools, skill? }");
+            } else {
+                const raven_record: Record<string, unknown> = { ...raven };
+                contributes.list_tools = this.check_tools(raven_record["tools"]);
+                contributes.skill = this.check_skill(raven_record["skill"]);
+                if (contributes.list_tools.length > 0 && !has_background) {
+                    this.error("contributes.raven.tools", "are answered in a background view; add a view with \"slot\": \"background\"");
+                }
+                for (const key of Object.keys(raven_record)) {
+                    if (key !== "tools" && key !== "skill") {
+                        this.warning(`contributes.raven.${key}`, "is not a field of contributes.raven and is ignored");
+                    }
+                }
+            }
+        }
+        return contributes;
+    }
+
+    private check_tools(raw: unknown): AssistantTool[] {
+        const field = "contributes.raven.tools";
+        if (raw === undefined) {
+            return [];
+        }
+        if (!Array.isArray(raw)) {
+            this.error(field, "must be an array of tools");
+            return [];
+        }
+        if (raw.length > ManifestValidator.TOOL_LIMIT) {
+            this.error(field, `may hold at most ${ManifestValidator.TOOL_LIMIT} tools`);
+        }
+        const list_tools: AssistantTool[] = [];
+        const set_names = new Set<string>();
+        for (const [index, item] of raw.entries()) {
+            const tool_field = `${field}[${index}]`;
+            if (typeof item !== "object" || item === null || Array.isArray(item)) {
+                this.error(tool_field, "must be { name, description, input, confirm? }");
+                continue;
+            }
+            const tool: Record<string, unknown> = { ...item };
+            const name = tool["name"];
+            const description = tool["description"];
+            const input = tool["input"] ?? { type: "object" };
+            const confirm = tool["confirm"];
+            let is_valid = true;
+            if (
+                typeof name !== "string"
+                || !ManifestValidator.TOOL_NAME_PATTERN.test(name)
+                || name.length > ManifestValidator.TOOL_NAME_MAX_LENGTH
+            ) {
+                this.error(`${tool_field}.name`, `must be snake_case (words of lowercase letters and digits joined by single underscores, a letter first), at most ${ManifestValidator.TOOL_NAME_MAX_LENGTH} characters`);
+                is_valid = false;
+            } else if (set_names.has(name)) {
+                this.error(`${tool_field}.name`, `two tools are called ${name}`);
+            }
+            if (typeof description !== "string" || description.trim() === "") {
+                this.error(`${tool_field}.description`, "must say what the tool does and when to use it");
+                is_valid = false;
+            }
+            if (typeof input !== "object" || input === null || Array.isArray(input)) {
+                this.error(`${tool_field}.input`, "must be a JSON Schema object");
+                is_valid = false;
+            } else if (Reflect.get(input, "type") !== "object") {
+                this.error(`${tool_field}.input`, "must be a JSON Schema of an object: { \"type\": \"object\", \"properties\": { ... } }");
+                is_valid = false;
+            } else if (!ManifestValidator.is_json(input)) {
+                this.error(`${tool_field}.input`, "must be JSON");
+                is_valid = false;
+            }
+            if (confirm !== undefined && typeof confirm !== "boolean") {
+                this.error(`${tool_field}.confirm`, "must be true or false");
+            }
+            for (const key of Object.keys(tool)) {
+                if (!ManifestValidator.LIST_TOOL_FIELDS.includes(key)) {
+                    this.warning(`${tool_field}.${key}`, "is not a field of a tool and is ignored");
+                }
+            }
+            if (!is_valid || typeof name !== "string" || typeof description !== "string" || typeof input !== "object" || input === null) {
+                continue;
+            }
+            set_names.add(name);
+            list_tools.push({
+                name,
+                description,
+                input: { ...input },
+                is_confirmed: confirm === true,
+            });
+        }
+        return list_tools;
+    }
+
+    private check_skill(raw: unknown): string | undefined {
+        const field = "contributes.raven.skill";
+        if (raw === undefined) {
+            return undefined;
+        }
+        if (typeof raw !== "string" || extname(raw).toLowerCase() !== ManifestValidator.SKILL_EXTENSION) {
+            this.error(field, "must be the path of a Markdown file inside the plugin");
+            return undefined;
+        }
+        return this.check_path(field, raw) ? raw : undefined;
     }
 
     private check_permissions(): string[] {
