@@ -130,7 +130,10 @@ Next:
   npm install
   npm run dev        develop in the browser against the mock host
   npm run link       build on every change and link the plugin into RollRook
-  npm run pack       write the .rrplugin package`);
+  npm run pack       write the .rrplugin package
+
+To publish to the plugin market, sign in once with npx rollrook-plugin login,
+then run npm run publish:market.`);
         return 0;
     }
 
