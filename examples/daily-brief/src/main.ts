@@ -145,10 +145,7 @@ class DailyBriefPlugin {
             head.className = "account-head";
             head.textContent = DailyBriefPlugin.harness_name(account.harness);
             if (account.plan !== undefined) {
-                const plan = document.createElement("span");
-                plan.className = "rr-tertiary";
-                plan.textContent = account.plan;
-                head.append(plan);
+                head.title = `${DailyBriefPlugin.harness_name(account.harness)}, ${account.plan} plan`;
             }
             block.append(head, ...account.list_limits.map((limit) => DailyBriefPlugin.render_limit(limit)));
             return block;
@@ -162,7 +159,7 @@ class DailyBriefPlugin {
         const title = document.createElement("span");
         title.textContent = limit.title;
         const value = document.createElement("span");
-        value.className = "rr-secondary";
+        value.className = "limit-value";
         value.textContent = `${Math.round(limit.used_percent)}%${DailyBriefPlugin.reset_text(limit)}`;
         const meter = document.createElement("div");
         meter.className = limit.severity === "normal" ? "rr-meter" : "rr-meter rr-caution";

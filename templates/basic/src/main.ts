@@ -18,9 +18,9 @@ class BasicPlugin {
     async start(): Promise<void> {
         theme.follow();
         const current = await context.get();
-        BasicPlugin.element("title").textContent = manifest.name;
-        BasicPlugin.element("subtitle").textContent =
-            `Version ${current.plugin_version} in RollRook ${current.app_version}`;
+        const title = BasicPlugin.element("title");
+        title.textContent = manifest.name;
+        title.title = `Version ${current.plugin_version} in RollRook ${current.app_version}`;
         const stored = await storage.get(BasicPlugin.COUNT_KEY);
         this.count = typeof stored === "number" ? stored : 0;
         this.render(false);

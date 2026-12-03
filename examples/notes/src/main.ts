@@ -59,7 +59,6 @@ class NotesPlugin {
     private async open(id: string): Promise<void> {
         this.open_id = id;
         this.editor.value = await files.read(NotesPlugin.path_of(id));
-        NotesPlugin.element("saved").textContent = "";
         NotesPlugin.element("list-view").hidden = true;
         NotesPlugin.element("editor-view").hidden = false;
         this.editor.focus();
@@ -90,7 +89,6 @@ class NotesPlugin {
 
     private schedule_save(): void {
         clearTimeout(this.save_timer);
-        NotesPlugin.element("saved").textContent = "Editing";
         this.save_timer = setTimeout(NotesPlugin.handler(() => this.flush()), NotesPlugin.SAVE_DELAY_MS);
     }
 
@@ -107,7 +105,6 @@ class NotesPlugin {
         const list_others = this.list_notes.filter((note) => note.id !== id);
         this.list_notes = [{ id, title, updated_at: Date.now() }, ...list_others];
         await this.save_index();
-        NotesPlugin.element("saved").textContent = "Saved";
     }
 
     private async save_index(): Promise<void> {
@@ -120,7 +117,6 @@ class NotesPlugin {
     private render_list(): void {
         const list_element = NotesPlugin.element("notes");
         list_element.replaceChildren(...this.list_notes.map((note) => this.render_row(note)));
-        NotesPlugin.element("empty").hidden = this.list_notes.length > 0;
     }
 
     private render_row(note: NoteSummary): HTMLLIElement {
@@ -130,10 +126,8 @@ class NotesPlugin {
         const title = document.createElement("span");
         title.className = "note-title rr-grow";
         title.textContent = note.title;
-        const time = document.createElement("span");
-        time.className = "note-time rr-tertiary";
-        time.textContent = NotesPlugin.format_time(note.updated_at);
-        row.append(title, time);
+        row.title = `Edited ${NotesPlugin.format_time(note.updated_at)}`;
+        row.append(title);
         const open = NotesPlugin.handler(() => this.open(note.id));
         row.addEventListener("click", open);
         row.addEventListener("keydown", (event: KeyboardEvent) => {

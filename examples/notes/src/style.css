@@ -38,12 +38,6 @@ body {
     white-space: nowrap;
 }
 
-.note-time {
-    flex: none;
-    font-size: 12px;
-    font-variant-numeric: tabular-nums;
-}
-
 #editor {
     flex: 1;
     min-height: 0;
@@ -52,7 +46,3 @@ body {
     line-height: 1.55;
 }
 
-.saved {
-    font-size: 12px;
-    transition: opacity 300ms var(--rr-ease);
-}
