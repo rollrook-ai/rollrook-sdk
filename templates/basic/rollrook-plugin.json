@@ -1,0 +1,11 @@
+{
+  "id": "local.basic",
+  "name": "Basic",
+  "version": "0.1.0",
+  "description": "A starting point for a RollRook plugin.",
+  "publisher": "local",
+  "main": "index.html",
+  "icon": "icon.svg",
+  "permissions": [],
+  "minRollRook": "0.7.0"
+}

@@ -1,0 +1,35 @@
+.header {
+    padding: 2px 2px 4px;
+}
+
+.header h1 {
+    margin: 0;
+    font-size: 15px;
+}
+
+.header-icon {
+    flex: none;
+    border-radius: 7px;
+}
+
+.count {
+    display: inline-block;
+    min-width: 2ch;
+    font-size: 28px;
+    font-weight: 600;
+    font-variant-numeric: tabular-nums;
+    letter-spacing: -0.02em;
+}
+
+.count.bump {
+    animation: bump 260ms cubic-bezier(0.3, 1.6, 0.5, 1);
+}
+
+@keyframes bump {
+    from {
+        transform: scale(1.18);
+    }
+    to {
+        transform: none;
+    }
+}

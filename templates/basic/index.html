@@ -1,0 +1,36 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Basic</title>
+  </head>
+  <body>
+    <main class="rr-stack">
+      <header class="rr-row header">
+        <img class="header-icon" src="./icon.svg" alt="" width="28" height="28" />
+        <div class="rr-grow">
+          <h1 id="title">Basic</h1>
+          <div id="subtitle" class="rr-secondary"></div>
+        </div>
+      </header>
+      <section class="rr-section rr-appear">
+        <h2>Counter</h2>
+        <div class="rr-row">
+          <span id="count" class="count">0</span>
+          <span class="rr-grow"></span>
+          <button id="reset" type="button" class="rr-plain">Reset</button>
+          <button id="increment" type="button" class="rr-primary">Add one</button>
+        </div>
+      </section>
+      <section class="rr-section rr-appear">
+        <h2>Say hello</h2>
+        <form id="toast-form" class="rr-row">
+          <input id="message" class="rr-grow" placeholder="A message for RollRook" autocomplete="off" />
+          <button type="submit">Show</button>
+        </form>
+      </section>
+    </main>
+    <script type="module" src="/src/main.ts"></script>
+  </body>
+</html>

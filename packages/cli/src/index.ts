@@ -1,0 +1,10 @@
+export { Cli } from "./cli.js";
+export { CliError } from "./errors.js";
+export { ManifestValidator } from "./manifest.js";
+export type { ManifestCheckOptions, ManifestProblem, ManifestReport, PluginManifest } from "./manifest.js";
+export { PluginPacker } from "./packer.js";
+export type { PackOptions, PackResult } from "./packer.js";
+export { PluginProject } from "./project.js";
+export type { WatchOptions } from "./project.js";
+export { Scaffolder } from "./scaffold.js";
+export type { CreateOptions, CreateResult } from "./scaffold.js";
