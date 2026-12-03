@@ -53,8 +53,30 @@ A RollRook plugin is a web bundle (HTML, CSS, TypeScript bundled by Vite) that R
 | `footbar` | an item of the footbar, 24 points high | `width` (points, at most 600, or `"fill"` for the room left; report the natural width with `ui.width`), `align` (`leading` or `trailing`), `order` |
 | `popover` | anchored to the view that opens it with `ui.popover` | `width`, `height` (required, 1–800) |
 | `settings` | the plugin's pane in Settings, under Plugins, full width, at most one | `height` (default 320, at most 800; change it with `ui.height`) |
+| `background` | nowhere: a hidden page RollRook keeps loaded while the plugin is on, at most one | none |
 
 A plugin needs at least one `dock`, `sidebar` or `footbar` view; popovers and the settings view are opened from those or from Settings. The older form `"main": "index.html"` still works as one dock view. Bump `version` for every package you hand out.
+
+## Calendar items and assistant tools
+
+`contributes` adds the plugin to RollRook's own features:
+
+```json
+"contributes": {
+  "calendar": { "title": "Tasks" },
+  "raven": {
+    "tools": [
+      { "name": "add_task", "description": "Add a task.", "input": { "type": "object", "properties": { "title": { "type": "string" } }, "required": ["title"] } },
+      { "name": "delete_task", "description": "Delete a task.", "input": { "type": "object", "properties": { "id": { "type": "string" } } }, "confirm": true }
+    ],
+    "skill": "skill.md"
+  }
+}
+```
+
+- **Calendar.** `calendar.publish(list_items)` replaces the plugin's items on the calendar page, shown as a layer named `title`. An item is `{ id, title, start?, end?, due?, is_all_day?, is_done?, color? }`: times ISO 8601 (`2026-12-03T15:00:00+08:00` or a date alone); a `start` and an `end` make a block (`end` exclusive: an all-day block ends at the next midnight), a `due` alone a deadline; `color` `#rrggbb`; at most 2000. A click arrives as `calendar.open` (`{ id }`) in the first dock view, which RollRook shows first; a drag as `calendar.move` (`{ id, start, end, due }`) in the background view, after which the plugin saves the change and publishes again.
+- **Assistant tools.** Each tool needs a `background` view, where it runs. Register its handler there with `assistant.tool(name, { run, preview? })`; the assistant sees it as `<prefix>_<name>` (`tasks_add_task`), the page answers to `name`. `run(input)` returns a JSON object, which may carry `summary` (the line the conversation shows) and `undo: { tool, input }` (offered as Undo). A tool marked `confirm: true` is first previewed: `preview(input)` changes nothing and returns `{ summary }`, which the user approves before `run`. Throw to report a failure; names are snake_case, at most 32 characters. `skill` is a markdown file teaching the assistant to use the tools; its front matter's `description` is kept.
+- The background page owns the data: the views send it changes through `plugin.broadcast` and it answers with the new state, so one writer saves and publishes. In the mock host it runs in a hidden frame of one open page; `MockHost.current()?.call_tool(name, input, phase)`, `open_calendar_item(id)` and `move_calendar_item(move)` drive it as RollRook would.
 
 ## Settings
 
@@ -86,7 +108,7 @@ The user sees the list when installing and grants it once. A call without its pe
 
 ```ts
 import "@rollrook/sdk/theme.css";
-import { agents, assets, audio, context, events, files, net, plugin, raven, settings, storage, system, theme, ui, usage, video } from "@rollrook/sdk";
+import { agents, assets, assistant, audio, calendar, context, events, files, net, plugin, raven, settings, storage, system, theme, ui, usage, video } from "@rollrook/sdk";
 ```
 
 | Call | Returns | Permission |
@@ -106,6 +128,8 @@ import { agents, assets, audio, context, events, files, net, plugin, raven, sett
 | `system.open_url(url)` | opens an http(s) page in the user's browser | |
 | `system.search_cities(query)` | `City[]` (`{ name, time_zone_id }`), up to 8, from the Mac's time zones and Apple Maps | |
 | `plugin.broadcast(message)` | sends JSON to the plugin's other views and instances, as `message` | |
+| `calendar.publish(list_items)` | replaces the plugin's items on the calendar | `contributes.calendar` |
+| `assistant.tool(name, handler)` | registers a tool's `run` (and `preview`); an unsubscribe | `contributes.raven.tools` |
 | `raven.ask(prompt, conversation_id?)` | the conversation's id | `raven` |
 | `raven.answer(id)` / `raven.wait(id, { signal?, on_progress? })` / `raven.open(id)` | `RavenAnswer`: `{ is_running, answer }`, `answer` `""` before any | `raven` |
 | `agents.list()` | `AgentSession[]`: `{ id, title, harness, state, host }` | `agents.read` |
@@ -118,7 +142,7 @@ import { agents, assets, audio, context, events, files, net, plugin, raven, sett
 | `new SegmentDisplay({ digit_height, is_blinking? }).render(text)` | an SVG of digits and letters drawn as RollRook's segment displays, lit in `--rr-segment` | |
 | `events.on(name, handler)` | an unsubscribe | |
 
-Events: `theme`, `visibility` (`{ is_shown }`; pause timers and polling while hidden), `settings.changed` (all values), `message` (`{ from_view_id, from_instance_id, message }`), `raven.turn`, `usage.changed` (a `UsageSnapshot`), `audio.tracks` and `audio.levels`. Code agents' `harness` is `claude`, `codex` or `agy`.
+Events: `theme`, `visibility` (`{ is_shown }`; pause timers and polling while hidden), `settings.changed` (all values), `message` (`{ from_view_id, from_instance_id, message }`), `raven.turn`, `usage.changed` (a `UsageSnapshot`), `audio.tracks`, `audio.levels`, `calendar.open` and `calendar.move`. Code agents' `harness` is `claude`, `codex` or `agy`.
 
 Fields are snake_case in the SDK even where the wire uses camelCase. Errors are all `RollRookError` with a `code`: `PermissionError`, `InvalidParamsError`, `UnknownMethodError` (the RollRook is older than the call), `FailedError`, and `BridgeUnavailableError` (not inside RollRook and no mock host). Catch them where the user can act on them.
 

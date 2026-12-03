@@ -41,9 +41,11 @@ Required: `id`, `name`, `version`, and `views` or `main`. Everything else is opt
   - `footbar`: an item of the footbar, 24 points high; `width` in points, or `"fill"` to take the room left; `align` `leading` (default) or `trailing`; `order`, a number, lower first.
   - `popover`: opened only by `ui.popover` from another of the plugin's views, anchored to it; `width` and `height` in points.
   - `settings`: the plugin's own settings page, shown in Settings under Plugins below the plugin's row and the settings RollRook draws for it; `height` in points (320 when not given). At most one per plugin.
+  - `background`: a page shown nowhere. While the plugin is on, RollRook keeps one instance of it loaded, hidden (`instanceId` `<viewId>@background`), so calendar moves and the assistant's tools reach the plugin when none of its views shows; its timers are not slowed while hidden. No fields. At most one per plugin.
   A plugin shows in at least one dock, sidebar or footbar view.
 - `main` (older form): a page shown as one `dock` view, `id` `main`, titled with the plugin's name. Ignored when `views` is given.
 - `settings`: settings RollRook draws for the plugin in Settings, under Plugins, each with a `key`, a `type` (`string`, `number`, `boolean`, `enum` with `options: [{ value, title }]`, or `json` for a value the plugin edits itself in a view of its own), a `title`, a `default`, and for numbers `min`, `max`, `step`. A `json` setting is not drawn; the others are. A setting that needs more than a field (a list to edit, a search) is a `json` setting the plugin's `settings` view edits.
+- `contributes`: what the plugin adds to RollRook's own features, below under Contributions. Optional.
 - `permissions`: what the plugin may call beyond the defaults (context, storage, files, settings, ui, system, plugin). Unknown permissions, and the defaults listed, refuse the install. They are shown when the plugin is installed and granted once there:
   - `raven`: ask Raven, in conversations the plugin starts or continues, shown in Raven's list as the plugin's;
   - `agents.read`: read the code agent sessions and the accounts' plan limits;
@@ -51,9 +53,37 @@ Required: `id`, `name`, `version`, and `views` or `main`. Everything else is opt
   - `video`: show and hide a browser tab's video in the sidebar;
   - `net:<host>`: reach that host over https and secure websockets, from the page itself (fetch, WebSocket, pictures, media, fonts, styles, frames) and through `net.fetch`; `net:*.<domain>` takes the domain's subdomains, not the domain itself; `net:*` takes every site, and is shown to the user as reaching any website.
 
+## Contributions
+
+```json
+"contributes": {
+  "calendar": { "title": "Tasks" },
+  "raven": {
+    "tools": [
+      { "name": "add_task", "description": "Add a task.", "input": { "type": "object", "properties": { "title": { "type": "string" } }, "required": ["title"] } },
+      { "name": "delete_task", "description": "Delete a task.", "input": { "type": "object" }, "confirm": true }
+    ],
+    "skill": "skill.md"
+  }
+}
+```
+
+- `calendar`: `{ title }`, 1 to 40 characters: the plugin's items show on the calendar page as a layer of that name. Opens `calendar.publish` to the plugin.
+- `raven`: tools and a skill for RollRook's assistant. `tools` holds at most 40, each `{ name, description, input, confirm }`: `name` snake_case (lowercase letters and digits in words joined by single underscores, a letter first), at most 32 characters, unique in the plugin; `description` not empty; `input` a JSON Schema of an object, `{ "type": "object" }` when left out; `confirm` false by default. A plugin with tools has a `background` view. `skill` is a markdown file in the plugin, given to the assistant as a skill; front matter's `description` is kept.
+
+### Calendar items
+
+`calendar.publish({ items })` replaces all the plugin's items. An item is `{ id, title, start?, end?, due?, isAllDay?, isDone?, color? }`: `id` 1 to 200 characters, unique among the items; times ISO 8601 (`2026-12-03T15:00:00+08:00`, or a date alone, `2026-12-03`, taken at the start of that day on the Mac); `color` `#rrggbb`, the stage's ink when left out. At most 2000 items. An item has both `start` and `end` (a block; `end` is exclusive, so an all-day block ends at the next midnight), or neither and a `due` (a deadline). RollRook keeps the last items it was given, so the calendar shows them before the plugin loads.
+
+A click on an item sends `calendar.open { id }` to the plugin's first dock view (else its first sidebar view, else its background view), which RollRook shows first. A drag sends `calendar.move { id, start?, end?, due? }`, the new times with the Mac's offset, to the background view (else every loaded view); RollRook shows the item at its new time at once, and the plugin updates its data and publishes again.
+
+### The assistant's tools
+
+The assistant sees each tool as `<prefix>_<name>`, the prefix the last part of the plugin's id (`rollrook.tasks` gives `tasks_add_task`). RollRook runs a tool in the background view by calling `await window.__rollrookTool(name, input, phase)` with the tool's own name, which the SDK defines; it returns a promise of a JSON object, within 15 seconds. `phase` is `"run"` for a tool without `confirm`. A tool with `confirm` is first called with `"preview"`: it changes nothing and returns `{ summary }`, shown to the user as a proposal with Approve, which calls it again with `"run"`. A run's result may carry `summary`, the line the conversation shows for the change, and `undo: { tool, input }`, another of the plugin's tools and the input that reverses the change, offered as Undo. A thrown error goes back to the assistant with its message.
+
 ## Where it lives
 
-`~/Library/Application Support/RollRook/plugins/<id>/` holds `package/` (the installed files), `data/` (the plugin's files, the `files` calls' root), `storage.json` (the `storage` calls' values) and `settings.json` (the settings' values). A plugin linked from a folder for development is served from that folder and reloads, a little after the folder last changed, as it changes; its data lives in the same place as an installed one's. A built-in plugin is served from inside RollRook and can be turned off in Settings but not removed. `plugins.json` beside the folders lists the plugins, each with its source (built in, installed, or a linked folder), whether it is on, and the permissions granted.
+`~/Library/Application Support/RollRook/plugins/<id>/` holds `package/` (the installed files), `data/` (the plugin's files, the `files` calls' root), `storage.json` (the `storage` calls' values), `settings.json` (the settings' values) and `calendar.json` (the items it last showed on the calendar). A plugin linked from a folder for development is served from that folder and reloads, a little after the folder last changed, as it changes; its data lives in the same place as an installed one's. A built-in plugin is served from inside RollRook and can be turned off in Settings but not removed. `plugins.json` beside the folders lists the plugins, each with its source (built in, installed, or a linked folder), whether it is on, and the permissions granted.
 
 A view's page is served from `rollrook-plugin://<id>/`, so relative links and module scripts work and nothing else on disk is reachable; RollRook's shared pictures are served from `rollrook-asset://` (below). Each plugin has its own website data store, shared by its views, so one plugin's `localStorage` and cookies are not another's. A content security policy lets pages reach the network only where their `net:` permissions reach, and never load scripts from it: every line of a plugin's code ships in its package, which is what the market checks. A page's own requests are subject to the server's CORS rules, its origin `rollrook-plugin://<id>`; `net.fetch` goes through RollRook instead, for servers that do not allow that origin.
 
@@ -98,6 +128,7 @@ Before the page's own scripts run, RollRook sets `window.__rollrook = { protocol
 | `system.openURL` | `{ url }` (http or https), in the user's browser | `{}` | |
 | `system.searchCities` | `{ query }` | `{ cities: [{ name, timeZoneId }] }`: the Mac's time zones and Apple Maps' places, up to 8 | |
 | `plugin.broadcast` | `{ message }` (any JSON), to the plugin's other instances | `{}` | |
+| `calendar.publish` | `{ items }`, as under Calendar items | `{}` | `contributes.calendar` |
 | `raven.ask` | `{ prompt, conversationId? }` | `{ conversationId }` | `raven` |
 | `raven.answer` | `{ conversationId }` | `{ isRunning, answer }`, `answer` `""` before any | `raven` |
 | `raven.open` | `{ conversationId }` | `{}` | `raven` |
@@ -134,6 +165,10 @@ Values:
 | `audio.tracks` | `{ tracks }` when a track comes, goes or changes (`audio`) |
 | `audio.levels` | `{ levels: [{ key, left, right }] }`, about 30 times a second while meters are on and the view shows; `key` is `app:<bundleId>` or `tab:<sessionId>:<tabId>`, levels 0–1 peaks (`audio`) |
 | `usage.changed` | as `usage.list`'s result, after each read (`agents.read`) |
+| `calendar.open` | `{ id }` when the user clicks the plugin's item on the calendar (`contributes.calendar`) |
+| `calendar.move` | `{ id, start?, end?, due? }` when the user drags the plugin's item to a new time (`contributes.calendar`) |
+
+`calendar.open` and `calendar.move` wait for the page to load rather than being lost.
 
 The theme is `{ isDark, isHighContrast, colors }`, `colors` holding `background`, `surface`, `sidebar`, `text`, `secondaryText`, `tertiaryText`, `separator`, `accent`, `onAccent`, `caution`, `segment` (a seven-segment display's lit color), each a CSS color. The same are set as `--rr-background`, `--rr-surface`, `--rr-sidebar`, `--rr-text`, `--rr-secondary-text`, `--rr-tertiary-text`, `--rr-separator`, `--rr-accent`, `--rr-on-accent`, `--rr-caution` and `--rr-segment`, with `--rr-font` the system font and `color-scheme` set.
 
