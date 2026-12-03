@@ -83,7 +83,7 @@ A plugin summary is:
 
 ## Pictures in a readme
 
-The plugin's page on the site renders `README.md` as Markdown, with raw HTML shown as text. A picture the readme names by a relative path inside the package, such as `![Overview](screenshots/overview.png)` or `./screenshots/overview.png`, is shown in place from `files_url`, lazily, at the readme's full width. The path is read from the package root; a query or fragment is ignored, and a path that leaves the package or names a file not in `images` shows the picture's alt text instead. Pictures on other sites (`https://...`) are not loaded: the page shows a link to them, so visitors' browsers contact no other site and the pictures cannot change after the package is published. Keep screenshots in the package, under 5 MiB each.
+The plugin's page on the site renders `README.md` as Markdown, with raw HTML shown as text. A picture the readme names by a relative path inside the package, such as `![Overview](screenshots/overview.png)` or `./screenshots/overview.png`, is shown in place from `files_url`, lazily, centred at half its pixel width (screenshots are taken at 2x) and never wider than the readme. The path is read from the package root; a query or fragment is ignored, and a path that leaves the package or names a file not in `images` shows the picture's alt text instead. Pictures on other sites (`https://...`) are not loaded: the page shows a link to them, so visitors' browsers contact no other site and the pictures cannot change after the package is published. Keep screenshots in the package, under 5 MiB each.
 
 ## Taking a plugin down
 
