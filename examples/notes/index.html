@@ -1,0 +1,31 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Notes</title>
+  </head>
+  <body>
+    <section id="list-view" class="view">
+      <header class="rr-row bar">
+        <h1 class="rr-grow">Notes</h1>
+        <button id="new-note" type="button" class="rr-primary">New note</button>
+      </header>
+      <ul id="notes" class="rr-list"></ul>
+      <div id="empty" class="rr-empty" hidden>No notes yet</div>
+    </section>
+    <section id="editor-view" class="view" hidden>
+      <header class="rr-row bar">
+        <button id="back" type="button" class="rr-plain" aria-label="All notes" title="All notes">
+          <svg viewBox="0 0 16 16" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M10 3 5 8l5 5"/></svg>
+          Notes
+        </button>
+        <span class="rr-grow"></span>
+        <span id="saved" class="rr-tertiary saved"></span>
+        <button id="delete-note" type="button" class="rr-plain rr-destructive">Delete</button>
+      </header>
+      <textarea id="editor" placeholder="Start typing; the first line is the title" spellcheck="true"></textarea>
+    </section>
+    <script type="module" src="/src/main.ts"></script>
+  </body>
+</html>

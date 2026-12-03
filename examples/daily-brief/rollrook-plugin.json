@@ -1,0 +1,12 @@
+{
+  "id": "example.daily-brief",
+  "name": "Daily Brief",
+  "version": "0.1.0",
+  "description": "Asks Raven to sum up your code agents and plan limits.",
+  "publisher": "example",
+  "main": "index.html",
+  "icon": "icon.svg",
+  "permissions": ["raven", "agents.read"],
+  "minRollRook": "0.7.0",
+  "repository": "https://github.com/rollrook-ai/rollrook-sdk"
+}

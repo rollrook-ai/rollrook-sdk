@@ -1,0 +1,22 @@
+{
+  "name": "example-notes",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "dev": "vite",
+    "build": "rollrook-plugin build",
+    "link": "rollrook-plugin dev",
+    "pack": "rollrook-plugin pack",
+    "validate": "rollrook-plugin validate",
+    "typecheck": "tsc --noEmit"
+  },
+  "dependencies": {
+    "@rollrook/sdk": "^0.1.0"
+  },
+  "devDependencies": {
+    "@rollrook/plugin-cli": "^0.1.0",
+    "typescript": "^7.0.2",
+    "vite": "^8.4.1"
+  }
+}

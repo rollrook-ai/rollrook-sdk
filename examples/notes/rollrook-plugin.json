@@ -1,0 +1,12 @@
+{
+  "id": "example.notes",
+  "name": "Notes",
+  "version": "0.1.0",
+  "description": "Plain-text notes kept beside your work.",
+  "publisher": "example",
+  "main": "index.html",
+  "icon": "icon.svg",
+  "permissions": [],
+  "minRollRook": "0.7.0",
+  "repository": "https://github.com/rollrook-ai/rollrook-sdk"
+}

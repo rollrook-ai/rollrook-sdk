@@ -1,0 +1,29 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Daily Brief</title>
+  </head>
+  <body>
+    <main class="rr-stack">
+      <section class="rr-section rr-appear">
+        <div class="rr-row section-head">
+          <h2 class="rr-grow">Brief</h2>
+          <button id="open-raven" type="button" class="rr-plain" hidden>Open in Raven</button>
+          <button id="brief" type="button" class="rr-primary">Brief me</button>
+        </div>
+        <div id="answer" class="answer rr-secondary">Ask Raven to sum up your code agents and plan limits.</div>
+      </section>
+      <section class="rr-section rr-appear">
+        <h2>Code agents</h2>
+        <ul id="agents" class="rr-list"></ul>
+      </section>
+      <section class="rr-section rr-appear">
+        <h2>Plan limits</h2>
+        <div id="accounts" class="rr-stack"></div>
+      </section>
+    </main>
+    <script type="module" src="/src/main.ts"></script>
+  </body>
+</html>
