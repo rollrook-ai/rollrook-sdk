@@ -1,0 +1,82 @@
+import type { EventMap, EventName } from "./types.js";
+import { Wire } from "./wire.js";
+
+/** A function that removes the handler it was returned for. */
+export type Unsubscribe = () => void;
+
+/**
+ * The events RollRook delivers by calling `window.__rollrookEvent(name, payload)`.
+ * The receiver is installed the first time a handler subscribes.
+ */
+export class Events {
+    /** The global function RollRook calls to deliver an event. */
+    static readonly RECEIVER_NAME = "__rollrookEvent";
+
+    private static readonly map_parsers: { [K in EventName]: (raw: unknown) => EventMap[K] } = {
+        "theme": (raw: unknown) => Wire.theme(raw),
+        "visibility": (raw: unknown) => Wire.visibility(raw),
+        "raven.turn": (raw: unknown) => Wire.raven_turn(raw),
+    };
+
+    private readonly map_listeners = new Map<string, Set<(raw: unknown) => void>>();
+
+    private readonly receiver = (name: unknown, payload: unknown): void => {
+        if (typeof name === "string") {
+            this.dispatch(name, payload);
+        }
+    };
+
+    /**
+     * Subscribe to an event.
+     *
+     * @param name - the event's name
+     * @param handler - called with each delivery's payload
+     * @returns a function that unsubscribes the handler
+     */
+    on<K extends EventName>(name: K, handler: (payload: EventMap[K]) => void): Unsubscribe {
+        this.install();
+        const parse = Events.map_parsers[name];
+        const listener = (raw: unknown): void => handler(parse(raw));
+        let set_listeners = this.map_listeners.get(name);
+        if (set_listeners === undefined) {
+            set_listeners = new Set();
+            this.map_listeners.set(name, set_listeners);
+        }
+        set_listeners.add(listener);
+        return () => {
+            this.map_listeners.get(name)?.delete(listener);
+        };
+    }
+
+    /**
+     * Deliver an event to its handlers, as RollRook does through
+     * `window.__rollrookEvent`. Events the SDK does not know are ignored. A
+     * handler that throws does not stop the others; its error is reported as
+     * uncaught.
+     *
+     * @param name - the event's name
+     * @param payload - the payload in wire form
+     */
+    dispatch(name: string, payload: unknown): void {
+        const set_listeners = this.map_listeners.get(name);
+        if (set_listeners === undefined) {
+            return;
+        }
+        for (const listener of [...set_listeners]) {
+            try {
+                listener(payload);
+            } catch (err: unknown) {
+                queueMicrotask(() => {
+                    throw err;
+                });
+            }
+        }
+    }
+
+    /** Define `window.__rollrookEvent` so RollRook's deliveries reach this object. */
+    install(): void {
+        if (Reflect.get(globalThis, Events.RECEIVER_NAME) !== this.receiver) {
+            Reflect.set(globalThis, Events.RECEIVER_NAME, this.receiver);
+        }
+    }
+}
