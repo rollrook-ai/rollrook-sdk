@@ -1,5 +1,7 @@
 export { Cli } from "./cli.js";
-export { CliError } from "./errors.js";
+export { CredentialStore } from "./credentials.js";
+export type { MarketCredential } from "./credentials.js";
+export { CliError, MarketError } from "./errors.js";
 export { ManifestValidator } from "./manifest.js";
 export type {
     AssistantTool,
@@ -14,6 +16,15 @@ export type {
     SettingType,
     ViewSlot,
 } from "./manifest.js";
+export { MarketClient } from "./market.js";
+export type {
+    MarketAccount,
+    MarketApproval,
+    MarketIdentity,
+    MarketPublishResult,
+    MarketSignIn,
+    MarketTokenPoll,
+} from "./market.js";
 export { PluginPacker } from "./packer.js";
 export type { PackOptions, PackResult } from "./packer.js";
 export { PluginProject } from "./project.js";

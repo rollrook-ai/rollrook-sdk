@@ -1,11 +1,14 @@
 import { spawn } from "node:child_process";
-import { existsSync } from "node:fs";
+import { existsSync, readFileSync } from "node:fs";
 import { join, relative, resolve } from "node:path";
 import { parseArgs } from "node:util";
-import { CliError } from "./errors.js";
+import { CredentialStore } from "./credentials.js";
+import { CliError, MarketError } from "./errors.js";
 import { ManifestValidator } from "./manifest.js";
 import type { ManifestProblem } from "./manifest.js";
+import { MarketClient } from "./market.js";
 import { PluginPacker } from "./packer.js";
+import type { PackResult } from "./packer.js";
 import { PluginProject } from "./project.js";
 import { Scaffolder } from "./scaffold.js";
 import type { CreateOptions } from "./scaffold.js";
@@ -27,11 +30,23 @@ Commands:
   build [dir]                                Build the plugin into dist/
   pack [dir] [--out <file>] [--no-build]     Check the manifest and write <id>-<version>.rrplugin
   validate [dir]                             Check rollrook-plugin.json
-  publish                                    Publish to the plugin market (not open yet)
+  login                                      Sign in to the plugin market in the browser
+  logout                                     Sign out of the plugin market
+  whoami                                     Show the account signed in to the plugin market
+  publish [dir] [--no-build]                 Build, check, pack and publish to the plugin market
 
 Options:
   -h, --help       Show this help
-  -v, --version    Show the version`;
+  -v, --version    Show the version
+
+The plugin market is https://rollrook.com unless ROLLROOK_SITE names another site.`;
+
+    /** The command that opens a URL in the browser, by platform. */
+    static readonly map_openers: Partial<Record<NodeJS.Platform, { command: string; list_args: string[] }>> = {
+        darwin: { command: "open", list_args: [] },
+        linux: { command: "xdg-open", list_args: [] },
+        win32: { command: "cmd", list_args: ["/c", "start", ""] },
+    };
 
     /**
      * Run one command.
@@ -92,8 +107,14 @@ Options:
                 return Cli.pack({ dir, out_file: values.out, should_build: values["no-build"] !== true });
             case "validate":
                 return Cli.validate(dir);
+            case "login":
+                return Cli.login();
+            case "logout":
+                return Cli.logout();
+            case "whoami":
+                return Cli.whoami();
             case "publish":
-                return Cli.publish();
+                return Cli.publish({ dir, should_build: values["no-build"] !== true });
             default:
                 throw new CliError(`unknown command ${command}\n\n${Cli.USAGE}`);
         }
@@ -144,6 +165,12 @@ Next:
     }
 
     private static async pack(options: { dir: string; out_file: string | undefined; should_build: boolean }): Promise<number> {
+        const result = await Cli.pack_project(options);
+        console.log(`Packed ${result.list_files.length} files into ${result.out_file}`);
+        return 0;
+    }
+
+    private static async pack_project(options: { dir: string; out_file: string | undefined; should_build: boolean }): Promise<PackResult> {
         const project = new PluginProject(options.dir);
         const manifest = project.manifest();
         if (options.should_build && project.uses_vite()) {
@@ -156,8 +183,7 @@ Next:
         const out_file = resolve(options.out_file ?? join(project.root, PluginPacker.file_name(manifest)));
         const result = PluginPacker.pack({ folder, out_file });
         Cli.print_report(ManifestValidator.read(folder).list_problems);
-        console.log(`Packed ${result.list_files.length} files into ${result.out_file}`);
-        return 0;
+        return result;
     }
 
     private static validate(dir: string): number {
@@ -173,13 +199,87 @@ Next:
         return status;
     }
 
-    private static publish(): number {
-        console.log(`The RollRook plugin market is not open yet, so there is nothing to publish to.
+    private static async login(): Promise<number> {
+        const store = new CredentialStore();
+        const client = new MarketClient(MarketClient.site_from_env());
+        const sign_in = await client.start_sign_in();
+        console.log(`Signing in to ${client.site}.
 
-Until it opens, share a plugin as its package:
-  rollrook-plugin pack     writes <id>-<version>.rrplugin
-and install that file in RollRook's Settings, under Plugins, with Install from File.`);
-        return Cli.EXIT_FAILURE;
+Your code: ${sign_in.user_code}
+
+Approve it at ${sign_in.verify_url}`);
+        Cli.open_in_browser(sign_in.verify_url);
+        console.log("Waiting for approval...");
+        const approval = await client.wait_for_token(sign_in);
+        store.save(client.site, {
+            token: approval.token,
+            email: approval.account.email,
+        });
+        console.log(`Signed in to ${client.site} as ${approval.account.email}.`);
+        return 0;
+    }
+
+    private static async logout(): Promise<number> {
+        const store = new CredentialStore();
+        const site = MarketClient.site_from_env();
+        const credential = store.read(site);
+        if (credential === undefined) {
+            console.log(`Not signed in to ${site}.`);
+            return 0;
+        }
+        try {
+            await new MarketClient(site, credential.token).revoke();
+        } catch (err: unknown) {
+            if (!(err instanceof MarketError)) {
+                throw err;
+            }
+            if (err.status !== MarketClient.STATUS_UNAUTHORIZED) {
+                console.warn(`${Cli.COMMAND}: the token was forgotten here but may still be valid on the market: ${err.message}`);
+            }
+        } finally {
+            store.forget(site);
+        }
+        console.log(`Signed out of ${site} (${credential.email}).`);
+        return 0;
+    }
+
+    private static async whoami(): Promise<number> {
+        const client = Cli.signed_in_client();
+        const identity = await client.whoami();
+        const name = identity.name === "" ? "" : ` (${identity.name})`;
+        const publishers = identity.list_publishers.length === 0 ? "none yet" : identity.list_publishers.join(", ");
+        console.log(`${identity.email}${name} on ${client.site}
+Publishers: ${publishers}`);
+        return 0;
+    }
+
+    private static async publish(options: { dir: string; should_build: boolean }): Promise<number> {
+        const client = Cli.signed_in_client();
+        const result = await Cli.pack_project({ ...options, out_file: undefined });
+        console.log(`Packed ${result.list_files.length} files into ${result.out_file}`);
+        console.log(`Publishing ${result.manifest.id} ${result.manifest.version} to ${client.site}...`);
+        const published = await client.publish(readFileSync(result.out_file));
+        console.log(`Published ${published.id} ${published.version}: ${published.url}`);
+        return 0;
+    }
+
+    private static signed_in_client(): MarketClient {
+        const site = MarketClient.site_from_env();
+        const credential = new CredentialStore().read(site);
+        if (credential === undefined) {
+            throw new CliError(`not signed in to ${site}; run rollrook-plugin login first`);
+        }
+        return new MarketClient(site, credential.token);
+    }
+
+    private static open_in_browser(url: string): void {
+        const opener = Cli.map_openers[process.platform];
+        if (opener === undefined) {
+            return;
+        }
+        const child = spawn(opener.command, [...opener.list_args, url], { stdio: "ignore", detached: true });
+        child.on("error", () => console.log("Open the link above in a browser."));
+        child.unref();
     }
 
     private static print_report(list_problems: ManifestProblem[]): number {
