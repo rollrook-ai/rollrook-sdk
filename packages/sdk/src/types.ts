@@ -34,8 +34,8 @@ export interface Theme {
     colors: ThemeColors;
 }
 
-/** Where a view shows in RollRook's stage. */
-export type ViewSlot = "dock" | "sidebar" | "footbar" | "popover" | "settings";
+/** Where a view shows in RollRook's stage; a `background` view is a hidden page kept loaded while the plugin is on. */
+export type ViewSlot = "dock" | "sidebar" | "footbar" | "popover" | "settings" | "background";
 
 /** What RollRook tells a view about itself and the app it runs in. */
 export interface PluginContext {
@@ -253,6 +253,62 @@ export interface City {
     time_zone_id: string;
 }
 
+/**
+ * One item the plugin shows in RollRook's calendar. Times are ISO 8601: a
+ * date (`2026-12-05`) or a date and time with its offset. A `start` and an
+ * `end` make a block; a `due` alone makes a deadline marker.
+ */
+export interface CalendarItem {
+    /** The plugin's own id for the item; `calendar.open` and `calendar.move` name it. */
+    id: string;
+    title: string;
+    start?: string;
+    end?: string;
+    due?: string;
+    /** Whether the times are whole days. */
+    is_all_day?: boolean;
+    /** Whether the item is finished; RollRook draws it struck through. */
+    is_done?: boolean;
+    /** The item's color as `#rrggbb`; the stage's ink when left out. */
+    color?: string;
+}
+
+/** The `calendar.open` event: the user clicked the plugin's item in the calendar. */
+export interface CalendarOpen {
+    id: string;
+}
+
+/** The `calendar.move` event: the user dragged the plugin's item to new times, ISO 8601. */
+export interface CalendarMove {
+    id: string;
+    start: string | undefined;
+    end: string | undefined;
+    due: string | undefined;
+}
+
+/**
+ * How RollRook calls an assistant tool: `preview` asks what a tool declared
+ * with `confirm: true` would do, before the user approves; `run` does it.
+ */
+export type ToolPhase = "preview" | "run";
+
+/** What a tool's preview returns: one line the approval card shows. */
+export interface ToolPreview {
+    summary: string;
+}
+
+/** A tool call that reverses another; RollRook shows it as Undo beside the result. */
+export type ToolUndo = {
+    tool: string;
+    input: JsonObject;
+};
+
+/**
+ * What a tool's run returns to the assistant: any JSON, with an optional
+ * `summary` (the line the conversation shows for the change) and `undo`.
+ */
+export type ToolResult = JsonObject & { summary?: string; undo?: ToolUndo };
+
 /** The events RollRook delivers, by name, with their payloads. */
 export interface EventMap {
     "theme": Theme;
@@ -263,6 +319,8 @@ export interface EventMap {
     "usage.changed": UsageSnapshot;
     "audio.tracks": AudioTracksChange;
     "audio.levels": AudioLevels;
+    "calendar.open": CalendarOpen;
+    "calendar.move": CalendarMove;
 }
 
 /** The name of an event RollRook delivers. */

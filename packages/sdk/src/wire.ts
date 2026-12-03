@@ -7,6 +7,9 @@ import type {
     AudioTarget,
     AudioTrack,
     AudioTracksChange,
+    CalendarItem,
+    CalendarMove,
+    CalendarOpen,
     City,
     FetchResponse,
     FileEntry,
@@ -229,7 +232,7 @@ export class Wire {
     }
 
     /** The slots a view may show in. */
-    static readonly LIST_SLOTS: readonly ViewSlot[] = ["dock", "sidebar", "footbar", "popover", "settings"];
+    static readonly LIST_SLOTS: readonly ViewSlot[] = ["dock", "sidebar", "footbar", "popover", "settings", "background"];
 
     /** The code agents RollRook knows. */
     static readonly LIST_HARNESSES: readonly AgentHarness[] = ["claude", "codex", "agy"];
@@ -550,6 +553,56 @@ export class Wire {
             status: Wire.number(record, "status", "fetch response"),
             map_headers,
             body: Wire.optional_string(record, "body", "fetch response") ?? "",
+        };
+    }
+
+    /**
+     * @param item - one calendar item, with the SDK's names
+     * @returns the item in wire form, its unset fields left out
+     */
+    static calendar_item_to_wire(item: CalendarItem): JsonObject {
+        const record: JsonObject = {
+            id: item.id,
+            title: item.title,
+        };
+        const map_optional: Record<string, string | boolean | undefined> = {
+            start: item.start,
+            end: item.end,
+            due: item.due,
+            isAllDay: item.is_all_day,
+            isDone: item.is_done,
+            color: item.color,
+        };
+        for (const [key, value] of Object.entries(map_optional)) {
+            if (value !== undefined) {
+                record[key] = value;
+            }
+        }
+        return record;
+    }
+
+    /**
+     * @param raw - the `calendar.open` payload
+     * @returns the item the user opened
+     */
+    static calendar_open(raw: unknown): CalendarOpen {
+        const record = Wire.record(raw, "calendar.open");
+        return {
+            id: Wire.string(record, "id", "calendar.open"),
+        };
+    }
+
+    /**
+     * @param raw - the `calendar.move` payload
+     * @returns the item the user moved and its new times
+     */
+    static calendar_move(raw: unknown): CalendarMove {
+        const record = Wire.record(raw, "calendar.move");
+        return {
+            id: Wire.string(record, "id", "calendar.move"),
+            start: Wire.optional_string(record, "start", "calendar.move"),
+            end: Wire.optional_string(record, "end", "calendar.move"),
+            due: Wire.optional_string(record, "due", "calendar.move"),
         };
     }
 }

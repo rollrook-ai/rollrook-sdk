@@ -1,6 +1,8 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
+    assistant,
     audio,
+    calendar,
     video,
     FailedError,
     InvalidParamsError,
@@ -214,6 +216,35 @@ describe("MockHost", () => {
         expect(toolbar?.shadowRoot?.querySelector(".badge")?.classList.contains("dot")).toBe(true);
         await ui.badge(undefined);
         expect(toolbar?.shadowRoot?.querySelector<HTMLElement>(".badge")?.hidden).toBe(true);
+    });
+
+    it("keeps published calendar items and sends opens and moves", async () => {
+        await calendar.publish([{ id: "a", title: "Pay rent", due: "2026-12-05", is_all_day: true }]);
+        expect(host?.calendar_items()).toEqual([{ id: "a", title: "Pay rent", due: "2026-12-05", isAllDay: true }]);
+        const list_events: unknown[] = [];
+        const stop_open = events.on("calendar.open", (open) => list_events.push(open));
+        const stop_move = events.on("calendar.move", (move) => list_events.push(move));
+        host?.open_calendar_item("a");
+        host?.move_calendar_item({ id: "a", start: undefined, end: undefined, due: "2026-12-06" });
+        stop_open();
+        stop_move();
+        expect(list_events).toEqual([{ id: "a" }, { id: "a", start: undefined, end: undefined, due: "2026-12-06" }]);
+    });
+
+    it("answers assistant tools in the background view", async () => {
+        host?.uninstall();
+        host = MockHost.install({
+            manifest: {
+                ...MANIFEST,
+                views: [...MANIFEST.views, { id: "worker", slot: "background", entry: "background.html" }],
+            },
+            view_id: "worker",
+            is_dark: false,
+        });
+        expect((await context.get()).slot).toBe("background");
+        const unsubscribe = assistant.tool("add_task", { run: (input) => ({ added: input["title"] ?? null }) });
+        await expect(host?.call_tool("add_task", { title: "Call mum" })).resolves.toEqual({ added: "Call mum" });
+        unsubscribe();
     });
 
     it("does not replace RollRook's own bridge", () => {

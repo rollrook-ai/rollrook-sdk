@@ -1,11 +1,13 @@
 import { AssetsApi } from "../assets.js";
+import { AssistantApi } from "../assistant.js";
 import { Bridge } from "../bridge.js";
 import type { BridgeHandler } from "../bridge.js";
+import { CalendarApi } from "../calendar.js";
 import { ContextApi } from "../context.js";
 import { Events } from "../events.js";
 import { StorageApi } from "../storage.js";
 import { ThemeApi } from "../theme.js";
-import type { JsonObject, JsonValue, RavenAnswer, ViewSlot } from "../types.js";
+import type { CalendarItem, CalendarMove, JsonObject, JsonValue, RavenAnswer, ToolPhase, ViewSlot } from "../types.js";
 import { Wire } from "../wire.js";
 import { MockSamples } from "./samples.js";
 import { MockToolbar } from "./toolbar.js";
@@ -47,7 +49,10 @@ export interface MockView {
  * in `localStorage`, Raven gives canned answers with `raven.turn` events,
  * agents, usage and audio return sample data that moves, popovers open as
  * an overlay, and instances in other frames and tabs of the same origin
- * reach one another through a broadcast channel.
+ * reach one another through a broadcast channel. A plugin with a background
+ * view gets it running in a hidden frame of one open page, which answers
+ * assistant tools (`call_tool`) and `calendar.move`; calendar items are kept
+ * in `localStorage` and read with `calendar_items`.
  */
 export class MockHost {
     /** The prefix of every `localStorage` key the mock writes. */
@@ -92,6 +97,9 @@ export class MockHost {
     /** The message a popover frame posts to its opener to close. */
     static readonly CLOSE_POPOVER_MESSAGE = "rollrook-mock/close-popover";
 
+    /** The lock the page running the background view holds, so only one page of the origin runs it. */
+    static readonly BACKGROUND_LOCK_PREFIX = "rollrook-mock/background";
+
     /** The message a popover or settings view in a frame sends its opener to change its height. */
     static readonly HEIGHT_MESSAGE = "rollrook-mock/height";
 
@@ -122,6 +130,8 @@ export class MockHost {
     private readonly on_window_message = (event: MessageEvent): void => this.receive_window_message(event);
     private popover: HTMLElement | undefined = undefined;
     private meter_timer: ReturnType<typeof setInterval> | undefined = undefined;
+    private background_frame: HTMLIFrameElement | undefined = undefined;
+    private release_background: (() => void) | undefined = undefined;
     private is_dark: boolean;
     private is_high_contrast: boolean;
     private is_shown = true;
@@ -199,6 +209,10 @@ export class MockHost {
         this.set_intervals.clear();
         this.stop_meters();
         this.close_popover();
+        this.release_background?.();
+        this.release_background = undefined;
+        this.background_frame?.remove();
+        this.background_frame = undefined;
         this.channel?.close();
         window.removeEventListener("message", this.on_window_message);
         this.toolbar?.remove();
@@ -245,6 +259,79 @@ export class MockHost {
         if (typeof receiver === "function") {
             receiver(name, payload);
         }
+    }
+
+    /**
+     * The items the plugin last published to the calendar.
+     *
+     * @returns the items in wire form, as RollRook received them
+     */
+    calendar_items(): JsonObject[] {
+        const stored = localStorage.getItem(this.calendar_key());
+        const value: unknown = stored === null ? [] : JSON.parse(stored);
+        return Array.isArray(value) ? value.filter((item: unknown): item is JsonObject => Wire.is_record(item) && Wire.is_json(item)) : [];
+    }
+
+    /**
+     * Click one of the plugin's calendar items, as the user would in
+     * RollRook: the first dock view receives `calendar.open`, else the first
+     * sidebar view, else the background view, in every open page showing it.
+     *
+     * @param id - the item's id
+     */
+    open_calendar_item(id: string): void {
+        const payload: JsonObject = { id };
+        this.channel?.postMessage({ kind: "calendar.open", payload });
+        if (this.receives_calendar_open()) {
+            this.emit("calendar.open", payload);
+        }
+    }
+
+    /**
+     * Drag one of the plugin's calendar items to new times, as the user
+     * would in RollRook: the background view receives `calendar.move`, or
+     * every view when the plugin has none.
+     *
+     * @param move - the item's id and its new times, ISO 8601
+     */
+    move_calendar_item(move: CalendarMove): void {
+        const payload: JsonObject = { id: move.id };
+        for (const [key, value] of Object.entries({ start: move.start, end: move.end, due: move.due })) {
+            if (value !== undefined) {
+                payload[key] = value;
+            }
+        }
+        this.channel?.postMessage({ kind: "calendar.move", payload });
+        if (this.receives_calendar_move()) {
+            this.emit("calendar.move", payload);
+        }
+    }
+
+    /**
+     * Call one of the plugin's assistant tools, as RollRook's assistant
+     * does, in the background view this page runs or is.
+     *
+     * @param name - the tool's name
+     * @param input - its input
+     * @param phase - `preview` or `run`
+     * @returns what the tool returned
+     * @throws Error when no background view runs in this page, or as the tool fails
+     */
+    async call_tool(name: string, input: JsonObject, phase: ToolPhase = "run"): Promise<JsonObject> {
+        const target: object | null | undefined = this.view.slot === "background"
+            ? globalThis
+            : this.background_frame?.contentWindow;
+        const receiver: unknown = target === null || target === undefined
+            ? undefined
+            : Reflect.get(target, AssistantApi.RECEIVER_NAME);
+        if (typeof receiver !== "function") {
+            throw new Error("failed: no background view answers tools in this page");
+        }
+        const result: unknown = await receiver(name, input, phase);
+        if (!Wire.is_record(result) || !Wire.is_json(result)) {
+            throw new Error(`failed: the tool ${name} did not return a JSON object`);
+        }
+        return result as JsonObject;
     }
 
     /**
@@ -352,6 +439,8 @@ export class MockHost {
                 return {};
             case "net.fetch":
                 return this.net_fetch(params);
+            case "calendar.publish":
+                return this.calendar_publish(params);
             default:
                 throw new Error(`unknown: no method ${method}`);
         }
@@ -378,6 +467,99 @@ export class MockHost {
         if (this.set_permissions === undefined || this.set_permissions.has("agents.read")) {
             this.repeat(() => this.refresh_usage(), MockHost.USAGE_INTERVAL_MS);
         }
+        this.start_background();
+    }
+
+    private start_background(): void {
+        const view = this.list_views.find((candidate: MockView) => candidate.slot === "background");
+        const is_top = typeof window !== "undefined" && window.top === window;
+        if (view === undefined || !is_top || this.view.slot === "background") {
+            return;
+        }
+        const spawn = (): void => {
+            const url = new URL(view.entry, location.href);
+            url.searchParams.set(MockHost.VIEW_PARAMETER, view.id);
+            const frame = document.createElement("iframe");
+            frame.src = url.href;
+            frame.title = "Background view";
+            frame.setAttribute("aria-hidden", "true");
+            frame.tabIndex = -1;
+            frame.style.cssText = "position:fixed;width:0;height:0;border:0;visibility:hidden;pointer-events:none;";
+            document.body.append(frame);
+            this.background_frame = frame;
+        };
+        if (typeof navigator === "undefined" || navigator.locks === undefined) {
+            spawn();
+            return;
+        }
+        const held = new Promise<void>((resolve) => {
+            this.release_background = resolve;
+        });
+        navigator.locks.request(`${MockHost.BACKGROUND_LOCK_PREFIX}/${this.plugin_id}`, () => {
+            spawn();
+            return held;
+        }).catch((err: unknown) => console.error(err));
+    }
+
+    private receives_calendar_open(): boolean {
+        const opened = this.list_views.find((candidate: MockView) => candidate.slot === "dock")
+            ?? this.list_views.find((candidate: MockView) => candidate.slot === "sidebar")
+            ?? this.list_views.find((candidate: MockView) => candidate.slot === "background");
+        return opened?.id === this.view.id;
+    }
+
+    private receives_calendar_move(): boolean {
+        const has_background = this.list_views.some((candidate: MockView) => candidate.slot === "background");
+        return has_background ? this.view.slot === "background" : true;
+    }
+
+    private calendar_key(): string {
+        return `${MockHost.STORAGE_PREFIX}/${this.plugin_id}/calendar`;
+    }
+
+    private calendar_publish(params: Record<string, unknown>): JsonValue {
+        const items = params["items"];
+        if (!Array.isArray(items)) {
+            throw new Error("invalid: items must be an array");
+        }
+        if (items.length > CalendarApi.ITEM_LIMIT) {
+            throw new Error(`invalid: calendar.publish takes at most ${CalendarApi.ITEM_LIMIT} items`);
+        }
+        const list_items: JsonObject[] = [];
+        const set_ids = new Set<string>();
+        for (const item of items) {
+            if (!Wire.is_record(item) || !Wire.is_json(item) || typeof item["id"] !== "string" || typeof item["title"] !== "string") {
+                throw new Error("invalid: each item has an id and a title");
+            }
+            const placed: CalendarItem = {
+                id: item["id"],
+                title: item["title"],
+            };
+            for (const key of ["start", "end", "due"] as const) {
+                const value = item[key];
+                if (value === undefined || value === null) {
+                    continue;
+                }
+                if (typeof value !== "string" || Number.isNaN(new Date(value).getTime())) {
+                    throw new Error(`invalid: ${key} of ${item["id"]} is not an ISO 8601 time`);
+                }
+                placed[key] = value;
+            }
+            if (!CalendarApi.is_placed(placed)) {
+                throw new Error(`invalid: ${item["id"]} needs a start and an end, or a due`);
+            }
+            if (set_ids.has(item["id"])) {
+                throw new Error(`invalid: two items have the id ${item["id"]}`);
+            }
+            const color = item["color"];
+            if (color !== undefined && color !== null && (typeof color !== "string" || !CalendarApi.COLOR_PATTERN.test(color))) {
+                throw new Error(`invalid: the item ${item["id"]}'s color is not #rrggbb`);
+            }
+            set_ids.add(item["id"]);
+            list_items.push(item as JsonObject);
+        }
+        localStorage.setItem(this.calendar_key(), JSON.stringify(list_items));
+        return {};
     }
 
     private theme(): JsonObject {
@@ -434,6 +616,10 @@ export class MockHost {
             this.emit("settings.changed", { values: this.setting_values() });
         } else if (data["kind"] === "message" && Wire.is_json(data["payload"])) {
             this.emit("message", data["payload"]);
+        } else if (data["kind"] === "calendar.open" && this.receives_calendar_open() && Wire.is_json(data["payload"])) {
+            this.emit("calendar.open", data["payload"]);
+        } else if (data["kind"] === "calendar.move" && this.receives_calendar_move() && Wire.is_json(data["payload"])) {
+            this.emit("calendar.move", data["payload"]);
         }
     }
 
@@ -1052,7 +1238,7 @@ export class MockHost {
         return list_views.find((view: MockView) => view.id === wanted_id)
             ?? list_views.find((view: MockView) => view.entry.split("/").at(-1) === page_name && view.slot !== "popover")
             ?? list_views.find((view: MockView) => view.entry.split("/").at(-1) === page_name)
-            ?? list_views.find((view: MockView) => view.slot !== "popover" && view.slot !== "settings")
+            ?? list_views.find((view: MockView) => view.slot !== "popover" && view.slot !== "settings" && view.slot !== "background")
             ?? {
                 id: "main",
                 slot: "dock",

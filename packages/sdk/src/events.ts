@@ -22,6 +22,8 @@ export class Events {
         "usage.changed": (raw: unknown) => Wire.usage_snapshot(raw),
         "audio.tracks": (raw: unknown) => Wire.audio_tracks(raw),
         "audio.levels": (raw: unknown) => Wire.audio_levels(raw),
+        "calendar.open": (raw: unknown) => Wire.calendar_open(raw),
+        "calendar.move": (raw: unknown) => Wire.calendar_move(raw),
     };
 
     private readonly map_listeners = new Map<string, Set<(raw: unknown) => void>>();

@@ -1,6 +1,8 @@
 import { AgentsApi } from "./agents.js";
 import { AssetsApi } from "./assets.js";
+import { AssistantApi } from "./assistant.js";
 import { AudioApi } from "./audio.js";
+import { CalendarApi } from "./calendar.js";
 import { ContextApi } from "./context.js";
 import { Events } from "./events.js";
 import { FilesApi } from "./files.js";
@@ -17,9 +19,12 @@ import { VideoApi } from "./video.js";
 
 export { AgentsApi } from "./agents.js";
 export { AssetsApi } from "./assets.js";
+export { AssistantApi } from "./assistant.js";
+export type { ToolHandler, ToolPreviewer, ToolRun } from "./assistant.js";
 export { AudioApi } from "./audio.js";
 export { Bridge } from "./bridge.js";
 export type { BridgeHandler, BridgeMessage } from "./bridge.js";
+export { CalendarApi } from "./calendar.js";
 export { ContextApi } from "./context.js";
 export {
     BridgeUnavailableError,
@@ -53,6 +58,9 @@ export type {
     AudioTarget,
     AudioTrack,
     AudioTracksChange,
+    CalendarItem,
+    CalendarMove,
+    CalendarOpen,
     City,
     EventMap,
     EventName,
@@ -71,6 +79,10 @@ export type {
     SettingsPane,
     Theme,
     ThemeColors,
+    ToolPhase,
+    ToolPreview,
+    ToolResult,
+    ToolUndo,
     UsageAccount,
     UsageLimit,
     UsageSeverity,
@@ -129,6 +141,12 @@ export const net = new NetApi();
 
 /** Toasts, badges, captions, widths, views, popovers and Settings. */
 export const ui = new UiApi();
+
+/** The plugin's items in RollRook's calendar (`contributes.calendar`). */
+export const calendar = new CalendarApi();
+
+/** The plugin's tools for RollRook's assistant (`contributes.raven`), answered in the background view. */
+export const assistant = new AssistantApi();
 
 /** RollRook's theme as CSS variables. */
 export const theme = new ThemeApi(context, events);
