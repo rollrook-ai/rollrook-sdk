@@ -313,10 +313,29 @@ export type ToolUndo = {
 };
 
 /**
- * What a tool's run returns to the assistant: any JSON, with an optional
- * `summary` (the line the conversation shows for the change) and `undo`.
+ * One of the plugin's views a tool's result offers to open: RollRook shows
+ * Open on the change's line in the conversation, which shows the view and
+ * hands it `state` in the `view.open` event.
  */
-export type ToolResult = JsonObject & { summary?: string; undo?: ToolUndo };
+export type ToolOpen = {
+    /** A dock or sidebar view's id; the plugin's first dock view, else its first sidebar view, when left out. */
+    view?: string;
+    /** What the view is told as it opens, such as the id of what the tool made; at most 4 KB of JSON. */
+    state?: JsonValue;
+};
+
+/**
+ * What a tool's run returns to the assistant: any JSON, with an optional
+ * `summary` (the line the conversation shows for the change), `undo`, and
+ * `open`, a view to offer at a state.
+ */
+export type ToolResult = JsonObject & { summary?: string; undo?: ToolUndo; open?: ToolOpen };
+
+/** The `view.open` event: the user pressed Open on a change a tool's result offered to open this view at. */
+export interface ViewOpen {
+    /** The tool result's `open.state`; null when it gave none. */
+    state: JsonValue;
+}
 
 /** The events RollRook delivers, by name, with their payloads. */
 export interface EventMap {
@@ -330,6 +349,7 @@ export interface EventMap {
     "audio.levels": AudioLevels;
     "calendar.open": CalendarOpen;
     "calendar.move": CalendarMove;
+    "view.open": ViewOpen;
 }
 
 /** The name of an event RollRook delivers. */

@@ -308,6 +308,29 @@ export class MockHost {
     }
 
     /**
+     * Press Open on a change a tool's result offered, as the user would in
+     * RollRook's conversation: the view named, else the first dock view,
+     * else the first sidebar view, receives `view.open` with the state, in
+     * every open page showing it.
+     *
+     * @param view_id - the view to open, or undefined for the default
+     * @param state - the state the tool's result gave
+     * @throws Error when the manifest has no such dock or sidebar view
+     */
+    open_view_at(view_id: string | undefined, state: JsonValue = null): void {
+        const view = view_id === undefined
+            ? this.list_views.find((candidate: MockView) => candidate.slot === "dock")
+                ?? this.list_views.find((candidate: MockView) => candidate.slot === "sidebar")
+            : this.list_views.find((candidate: MockView) => candidate.id === view_id);
+        if (view === undefined || (view.slot !== "dock" && view.slot !== "sidebar")) {
+            throw new Error(`invalid: the manifest has no dock or sidebar view ${view_id ?? ""}`);
+        }
+        const payload: JsonObject = { viewId: view.id, state };
+        this.channel?.postMessage({ kind: "view.open", payload });
+        this.receive_view_open(payload);
+    }
+
+    /**
      * Call one of the plugin's assistant tools, as RollRook's assistant
      * does, in the background view this page runs or is.
      *
@@ -510,6 +533,12 @@ export class MockHost {
         return opened?.id === this.view.id;
     }
 
+    private receive_view_open(payload: JsonObject): void {
+        if (payload["viewId"] === this.view.id) {
+            this.emit("view.open", { state: payload["state"] ?? null });
+        }
+    }
+
     private receives_calendar_move(): boolean {
         const has_background = this.list_views.some((candidate: MockView) => candidate.slot === "background");
         return has_background ? this.view.slot === "background" : true;
@@ -622,6 +651,8 @@ export class MockHost {
             this.emit("calendar.open", data["payload"]);
         } else if (data["kind"] === "calendar.move" && this.receives_calendar_move() && Wire.is_json(data["payload"])) {
             this.emit("calendar.move", data["payload"]);
+        } else if (data["kind"] === "view.open" && Wire.is_record(data["payload"]) && Wire.is_json(data["payload"])) {
+            this.receive_view_open(data["payload"] as JsonObject);
         }
     }
 

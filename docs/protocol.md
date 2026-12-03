@@ -80,7 +80,7 @@ A click on an item sends `calendar.open { id }` to the plugin's first dock view 
 
 ### The assistant's tools
 
-The assistant sees each tool as `<prefix>_<name>`, the prefix the last part of the plugin's id (`rollrook.tasks` gives `tasks_add_task`). RollRook runs a tool in the background view by calling `await window.__rollrookTool(name, input, phase)` with the tool's own name, which the SDK defines; it returns a promise of a JSON object, within 15 seconds. `phase` is `"run"` for a tool without `confirm`. A tool with `confirm` is first called with `"preview"`: it changes nothing and returns `{ summary }`, shown to the user as a proposal with Approve, which calls it again with `"run"`. A run's result may carry `summary`, the line the conversation shows for the change, and `undo: { tool, input }`, another of the plugin's tools and the input that reverses the change, offered as Undo. A thrown error goes back to the assistant with its message.
+The assistant sees each tool as `<prefix>_<name>`, the prefix the last part of the plugin's id (`rollrook.tasks` gives `tasks_add_task`). RollRook runs a tool in the background view by calling `await window.__rollrookTool(name, input, phase)` with the tool's own name, which the SDK defines; it returns a promise of a JSON object, within 15 seconds. `phase` is `"run"` for a tool without `confirm`. A tool with `confirm` is first called with `"preview"`: it changes nothing and returns `{ summary }`, shown to the user as a proposal with Approve, which calls it again with `"run"`. A run's result may carry `summary`, the line the conversation shows for the change, and `undo: { tool, input }`, another of the plugin's tools and the input that reverses the change, offered as Undo. It may also carry `open: { view?, state? }`, offered as Open on the change's line: Open shows that dock or sidebar view (the plugin's first dock view, else its first sidebar view, when `view` is left out) as `ui.openView` does and sends it `view.open { state }`, waiting for the page to load. `state` is any JSON of at most 4 KB, such as the id of what the tool made, so the user lands on it; a line may have Open, Undo or both. A thrown error goes back to the assistant with its message.
 
 ## Where it lives
 
@@ -169,8 +169,9 @@ Values:
 | `usage.changed` | as `usage.list`'s result, after each read (`agents.read`) |
 | `calendar.open` | `{ id }` when the user clicks the plugin's item on the calendar (`contributes.calendar`) |
 | `calendar.move` | `{ id, start?, end?, due? }` when the user drags the plugin's item to a new time (`contributes.calendar`) |
+| `view.open` | `{ state }` when the user presses Open on a change a tool's result offered to open this view at |
 
-`calendar.open` and `calendar.move` wait for the page to load rather than being lost.
+`calendar.open`, `calendar.move` and `view.open` wait for the page to load rather than being lost; register their handlers as the page starts.
 
 The theme is `{ isDark, isHighContrast, colors }`, `colors` holding `background`, `surface`, `sidebar`, `text`, `secondaryText`, `tertiaryText`, `separator`, `accent`, `onAccent`, `caution`, `segment` (a seven-segment display's lit color), each a CSS color. The same are set as `--rr-background`, `--rr-surface`, `--rr-sidebar`, `--rr-text`, `--rr-secondary-text`, `--rr-tertiary-text`, `--rr-separator`, `--rr-accent`, `--rr-on-accent`, `--rr-caution` and `--rr-segment`, with `--rr-font` the system font and `color-scheme` set.
 

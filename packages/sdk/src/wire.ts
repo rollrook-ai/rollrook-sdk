@@ -27,6 +27,7 @@ import type {
     UsageLimit,
     UsageSeverity,
     UsageSnapshot,
+    ViewOpen,
     ViewSlot,
     VisibilityChange,
 } from "./types.js";
@@ -596,8 +597,20 @@ export class Wire {
     }
 
     /**
+     * @param raw - the `view.open` payload
+     * @returns the state the tool's result gave, null when it gave none
+     */
+    static view_open(raw: unknown): ViewOpen {
+        const record = Wire.record(raw, "view.open");
+        const state = record["state"];
+        return {
+            state: state === undefined || !Wire.is_json(state) ? null : state,
+        };
+    }
+
+    /**
      * @param raw - the `calendar.open` payload
-     * @returns the item the user opened
+     * @returns the item the user clicked
      */
     static calendar_open(raw: unknown): CalendarOpen {
         const record = Wire.record(raw, "calendar.open");

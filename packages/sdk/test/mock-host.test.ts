@@ -242,6 +242,16 @@ describe("MockHost", () => {
         expect(list_events).toEqual([{ id: "a" }, { id: "a", start: undefined, end: undefined, due: "2026-12-06" }]);
     });
 
+    it("opens a view at the state a tool's result offered", () => {
+        const list_opens: unknown[] = [];
+        const stop = events.on("view.open", (open) => list_opens.push(open));
+        host?.open_view_at("panel", { deck_id: "d1" });
+        host?.open_view_at(undefined, "s2");
+        stop();
+        expect(list_opens).toEqual([{ state: { deck_id: "d1" } }, { state: "s2" }]);
+        expect(() => host?.open_view_at("missing", null)).toThrow(/no dock or sidebar view/);
+    });
+
     it("answers assistant tools in the background view", async () => {
         host?.uninstall();
         host = MockHost.install({

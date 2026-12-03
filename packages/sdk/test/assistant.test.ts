@@ -28,6 +28,17 @@ describe("AssistantApi", () => {
         expect(assistant.list_tools()).toEqual(["add_task"]);
     });
 
+    it("passes an open on and refuses a malformed one", async () => {
+        const assistant = new AssistantApi();
+        assistant.tool("create_deck", { run: () => ({ summary: "Made a deck", open: { view: "page", state: { deck_id: "d1" } } }) });
+        // @ts-expect-error a result whose open names its view by a number, as a careless plugin might
+        assistant.tool("bad_open", { run: () => ({ open: { view: 3 } }) });
+        assistant.tool("big_open", { run: () => ({ open: { state: "x".repeat(AssistantApi.OPEN_STATE_MAX_BYTES + 1) } }) });
+        await expect(receiver()("create_deck", {}, "run")).resolves.toEqual({ summary: "Made a deck", open: { view: "page", state: { deck_id: "d1" } } });
+        await expect(receiver()("bad_open", {}, "run")).rejects.toThrow(/^failed: the open of bad_open/);
+        await expect(receiver()("big_open", {}, "run")).rejects.toThrow(/^failed: the open of big_open/);
+    });
+
     it("previews a tool that asks for approval before running it", async () => {
         const assistant = new AssistantApi();
         const run = vi.fn(() => ({ deleted: 1 }));

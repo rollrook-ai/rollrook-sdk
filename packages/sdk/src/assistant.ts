@@ -1,6 +1,6 @@
 import { FailedError, InvalidParamsError, RollRookError, UnknownMethodError } from "./errors.js";
 import type { Unsubscribe } from "./events.js";
-import type { JsonObject, JsonValue, ToolPhase, ToolPreview, ToolResult, ToolUndo } from "./types.js";
+import type { JsonObject, JsonValue, ToolOpen, ToolPhase, ToolPreview, ToolResult, ToolUndo } from "./types.js";
 import { Wire } from "./wire.js";
 
 /** A tool's run: does what the tool says and tells the assistant what came of it. */
@@ -26,7 +26,9 @@ export type ToolHandler =
  * first a `preview` (`{ summary }`, shown on a card), then a `run` once the
  * user approves; for the others a `run` alone. A run's result may carry a
  * `summary`, the line the conversation shows for the change, and
- * `undo: { tool, input }`, which RollRook offers as Undo. RollRook names the
+ * `undo: { tool, input }`, which RollRook offers as Undo, and `open:
+ * { view?, state? }`, which it offers as Open: the view shows and hears
+ * `view.open` with the state. RollRook names the
  * tools to the assistant with a prefix (`tasks_add_task`); the page answers
  * them by their own names.
  */
@@ -36,6 +38,9 @@ export class AssistantApi {
 
     /** A tool's name, as the manifest takes it: snake_case words, a letter first. */
     static readonly NAME_PATTERN = /^[a-z][a-z0-9]*(?:_[a-z0-9]+)*$/;
+
+    /** The most JSON a result's `open.state` may take, as RollRook takes it. */
+    static readonly OPEN_STATE_MAX_BYTES = 4096;
 
     /** The longest a tool's name may be. */
     static readonly NAME_MAX_LENGTH = 32;
@@ -169,11 +174,27 @@ export class AssistantApi {
         if (undo !== undefined && !AssistantApi.is_undo(undo)) {
             throw new FailedError(`the undo of ${name} is not { tool, input }`);
         }
+        const open: JsonValue | undefined = result["open"];
+        if (open !== undefined && !AssistantApi.is_open(open)) {
+            throw new FailedError(`the open of ${name} is not { view?, state? } with at most ${AssistantApi.OPEN_STATE_MAX_BYTES} bytes of state`);
+        }
         const summary: JsonValue | undefined = result["summary"];
         if (summary !== undefined && typeof summary !== "string") {
             throw new FailedError(`the summary of ${name} is not a string`);
         }
         return result as JsonObject;
+    }
+
+    private static is_open(value: unknown): value is ToolOpen {
+        if (!Wire.is_record(value)) {
+            return false;
+        }
+        const view = value["view"];
+        if (view !== undefined && (typeof view !== "string" || view === "")) {
+            return false;
+        }
+        const state = value["state"];
+        return state === undefined || new TextEncoder().encode(JSON.stringify(state)).length <= AssistantApi.OPEN_STATE_MAX_BYTES;
     }
 
     private static is_undo(value: unknown): value is ToolUndo {
