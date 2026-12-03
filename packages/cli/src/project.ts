@@ -5,6 +5,7 @@ import type { InlineConfig } from "vite";
 import { CliError } from "./errors.js";
 import { ManifestValidator } from "./manifest.js";
 import type { PluginManifest } from "./manifest.js";
+import { RollRookVite } from "./vite.js";
 
 /** Options for watching a project. */
 export interface WatchOptions {
@@ -134,6 +135,7 @@ export class PluginProject {
     }
 
     private vite_config(is_watching: boolean): InlineConfig {
+        const manifest = this.manifest();
         return {
             root: this.root,
             mode: "production",
@@ -141,17 +143,19 @@ export class PluginProject {
                 outDir: PluginProject.OUT_DIR,
                 emptyOutDir: true,
                 watch: is_watching ? {} : null,
+                rolldownOptions: {
+                    input: RollRookVite.inputs(manifest, this.root),
+                },
             },
         };
     }
 
     private copy_manifest_files(): void {
         const out_dir = this.package_folder();
-        const list_names = [ManifestValidator.MANIFEST_FILE];
-        const icon = ManifestValidator.read(this.root).manifest?.icon;
-        if (icon !== undefined) {
-            list_names.push(icon);
-        }
+        const list_names = [
+            ManifestValidator.MANIFEST_FILE,
+            ...RollRookVite.icons(ManifestValidator.read(this.root).manifest),
+        ];
         for (const name of list_names) {
             const target = join(out_dir, name);
             const source = join(this.root, name);

@@ -66,6 +66,11 @@ export class Scaffolder {
             record["name"] = name;
             record["publisher"] = id.split(".")[0] ?? Scaffolder.DEFAULT_PUBLISHER;
             record["version"] = "0.1.0";
+            const views = record["views"];
+            const first_view: unknown = Array.isArray(views) ? views[0] : undefined;
+            if (typeof first_view === "object" && first_view !== null && "title" in first_view) {
+                Reflect.set(first_view, "title", name);
+            }
         });
         const version = Scaffolder.own_version();
         Scaffolder.edit_json(join(dir, "package.json"), (record) => {

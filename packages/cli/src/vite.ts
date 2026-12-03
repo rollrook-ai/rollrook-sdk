@@ -1,18 +1,20 @@
 import { existsSync, readFileSync } from "node:fs";
 import { join, resolve } from "node:path";
-import type { Plugin, ResolvedConfig } from "vite";
+import type { Plugin, ResolvedConfig, UserConfig } from "vite";
 import { ManifestValidator } from "./manifest.js";
+import type { PluginManifest } from "./manifest.js";
 
 /** Options for the RollRook Vite plugin. */
 export interface RollRookViteOptions {
-    /** The folder holding `rollrook-plugin.json` and the icon; Vite's root by default. */
+    /** The folder holding `rollrook-plugin.json` and the icons; Vite's root by default. */
     manifest_folder?: string;
 }
 
 /**
- * Builds a RollRook plugin with Vite: emits `rollrook-plugin.json` and the
- * icon it names into the output, rebuilds when they change, and stops the
- * build when the manifest has errors.
+ * Builds a RollRook plugin with Vite: takes every view's entry page as an
+ * input, emits `rollrook-plugin.json` and the icons it names into the
+ * output, rebuilds when they change, and stops the build when the manifest
+ * has errors.
  */
 export class RollRookVite {
     /** The plugin's name, as Vite reports it. */
@@ -28,13 +30,26 @@ export class RollRookVite {
         return {
             name: RollRookVite.PLUGIN_NAME,
             apply: "build",
+            config(config: UserConfig): UserConfig {
+                const folder = resolve(config.root ?? process.cwd(), options.manifest_folder ?? ".");
+                const manifest = ManifestValidator.read(folder).manifest;
+                if (manifest === undefined) {
+                    return {};
+                }
+                return {
+                    build: {
+                        rolldownOptions: {
+                            input: RollRookVite.inputs(manifest, folder),
+                        },
+                    },
+                };
+            },
             configResolved(config: ResolvedConfig): void {
                 root = resolve(config.root, options.manifest_folder ?? ".");
                 public_dir = config.publicDir;
             },
             buildStart(): void {
-                const manifest_path = join(root, ManifestValidator.MANIFEST_FILE);
-                this.addWatchFile(manifest_path);
+                this.addWatchFile(join(root, ManifestValidator.MANIFEST_FILE));
                 const report = ManifestValidator.read(root);
                 for (const problem of report.list_problems) {
                     const line = `${ManifestValidator.MANIFEST_FILE}: ${problem.field}: ${problem.message}`;
@@ -43,14 +58,12 @@ export class RollRookVite {
                     }
                     this.warn(line);
                 }
-                const icon = report.manifest?.icon;
-                if (icon !== undefined) {
+                for (const icon of RollRookVite.icons(report.manifest)) {
                     this.addWatchFile(join(root, icon));
                 }
             },
             generateBundle(): void {
-                const report = ManifestValidator.read(root);
-                const manifest = report.manifest;
+                const manifest = ManifestValidator.read(root).manifest;
                 if (manifest === undefined) {
                     return;
                 }
@@ -59,15 +72,52 @@ export class RollRookVite {
                     fileName: ManifestValidator.MANIFEST_FILE,
                     source: readFileSync(join(root, ManifestValidator.MANIFEST_FILE), "utf8"),
                 });
-                const icon = manifest.icon;
-                if (icon !== undefined && !(public_dir !== "" && existsSync(join(public_dir, icon)))) {
-                    this.emitFile({
-                        type: "asset",
-                        fileName: icon,
-                        source: readFileSync(join(root, icon)),
-                    });
+                for (const icon of RollRookVite.icons(manifest)) {
+                    if (!(public_dir !== "" && existsSync(join(public_dir, icon)))) {
+                        this.emitFile({
+                            type: "asset",
+                            fileName: icon,
+                            source: readFileSync(join(root, icon)),
+                        });
+                    }
                 }
             },
         };
+    }
+
+    /**
+     * The pages Vite builds: each view's entry, named by the entry's path.
+     *
+     * @param manifest - the plugin's manifest
+     * @param folder - the folder the entries are relative to
+     * @returns the inputs, by name
+     */
+    static inputs(manifest: PluginManifest, folder: string): Record<string, string> {
+        const map_inputs: Record<string, string> = {};
+        for (const view of manifest.list_views) {
+            const name = view.entry.replace(/\.html?$/i, "").replaceAll("/", "-");
+            map_inputs[name] = resolve(folder, view.entry);
+        }
+        return map_inputs;
+    }
+
+    /**
+     * @param manifest - the plugin's manifest, or undefined
+     * @returns the plugin's icon and its views' icons, each once
+     */
+    static icons(manifest: PluginManifest | undefined): string[] {
+        if (manifest === undefined) {
+            return [];
+        }
+        const set_icons = new Set<string>();
+        if (manifest.icon !== undefined) {
+            set_icons.add(manifest.icon);
+        }
+        for (const view of manifest.list_views) {
+            if (view.icon !== undefined) {
+                set_icons.add(view.icon);
+            }
+        }
+        return [...set_icons];
     }
 }

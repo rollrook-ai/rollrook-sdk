@@ -70,13 +70,29 @@ describe("ManifestValidator", () => {
         ["net:https://api.github.com"],
         ["net:*"],
         ["net:API.github.com"],
+        ["net:localhost"],
+        ["net:*.com"],
+        ["settings"],
+        ["plugin"],
     ])("refuses the permission %s", (permission) => {
         expect(errors_of({ ...VALID, permissions: [permission] })).toEqual(["permissions"]);
     });
 
-    it("requires id, name, version and main", () => {
+    it("requires id, name, version and views or main", () => {
         expect(errors_of({})).toEqual(["id", "name", "version", "main"]);
     });
+
+    it("accepts audio and video permissions", () => {
+        expect(errors_of({ ...VALID, permissions: ["audio", "video"] })).toEqual([]);
+    });
+
+    it("reads the older main as one dock view", () => {
+        const report = ManifestValidator.check(VALID);
+        expect(report.manifest?.list_views).toEqual([
+            expect.objectContaining({ id: "main", slot: "dock", entry: "index.html", title: "Pomodoro" }),
+        ]);
+    });
+
 
     it("refuses main and icon outside the folder", () => {
         expect(errors_of({ ...VALID, main: "../index.html", icon: "/tmp/icon.png" })).toEqual(["main", "icon"]);
@@ -121,5 +137,99 @@ describe("ManifestValidator", () => {
         const report = ManifestValidator.read(folder);
         expect(report.manifest).toBeUndefined();
         expect(report.list_problems[0]?.field).toBe("manifest");
+    });
+
+    describe("views", () => {
+        const VIEWS_MANIFEST = {
+            id: "octo.pomodoro",
+            name: "Pomodoro",
+            version: "1.2.0",
+            views: [
+                { id: "panel", slot: "dock", entry: "index.html", title: "Pomodoro" },
+                { id: "timer", slot: "footbar", entry: "timer.html", width: 120, align: "trailing", order: 2 },
+                { id: "pick", slot: "popover", entry: "pick.html", width: 300, height: 360 },
+            ],
+        };
+
+        it("accepts the documented example and ignores main beside views", () => {
+            const report = ManifestValidator.check({ ...VIEWS_MANIFEST, main: "index.html" });
+            expect(report.manifest?.list_views.map((view) => view.id)).toEqual(["panel", "timer", "pick"]);
+            expect(report.list_problems).toEqual([expect.objectContaining({ field: "main", severity: "warning" })]);
+        });
+
+        it("checks that every entry exists in the folder", () => {
+            writeFileSync(join(folder, "index.html"), "");
+            writeFileSync(join(folder, "timer.html"), "");
+            expect(errors_of(VIEWS_MANIFEST, folder)).toEqual(["views[2].entry"]);
+        });
+
+        it.each([
+            [{ id: "Panel", slot: "dock", entry: "a.html" }, "views[0].id"],
+            [{ id: "a", slot: "toolbar", entry: "a.html" }, "views[0].slot"],
+            [{ id: "a", slot: "dock", entry: "../a.html" }, "views[0].entry"],
+            [{ id: "a", slot: "footbar", entry: "a.html", width: 900 }, "views[0].width"],
+            [{ id: "a", slot: "footbar", entry: "a.html", align: "center" }, "views[0].align"],
+            [{ id: "a", slot: "dock", entry: "a.html", icon: "a.gif" }, "views[0].icon"],
+        ])("refuses the view %j", (view, field) => {
+            expect(errors_of({ ...VIEWS_MANIFEST, views: [view] })).toEqual([field]);
+        });
+
+        it("needs a popover's size, unique ids and a view that is not a popover", () => {
+            expect(errors_of({ ...VIEWS_MANIFEST, views: [{ id: "a", slot: "popover", entry: "a.html" }] })).toEqual([
+                "views[0].width",
+                "views[0].height",
+                "views",
+            ]);
+            expect(errors_of({
+                ...VIEWS_MANIFEST,
+                views: [
+                    { id: "a", slot: "dock", entry: "a.html" },
+                    { id: "a", slot: "footbar", entry: "b.html", width: "fill" },
+                ],
+            })).toEqual(["views[1].id"]);
+        });
+
+        it("warns about a field the slot does not take", () => {
+            const report = ManifestValidator.check({
+                ...VIEWS_MANIFEST,
+                views: [{ id: "a", slot: "dock", entry: "a.html", width: 100 }],
+            });
+            expect(report.list_problems).toEqual([expect.objectContaining({ field: "views[0].width", severity: "warning" })]);
+        });
+    });
+
+    describe("settings", () => {
+        const with_settings = (list_settings: unknown[]): object => ({ ...VALID, settings: list_settings });
+
+        it("accepts every type", () => {
+            const report = ManifestValidator.check(with_settings([
+                { key: "minutes", type: "number", title: "Minutes", default: 25, min: 5, max: 120, step: 5 },
+                { key: "label", type: "string", title: "Label", default: "Focus" },
+                { key: "sound", type: "boolean", title: "Sound", default: true },
+                { key: "mode", type: "enum", title: "Mode", options: [{ value: "a", title: "A" }], default: "a" },
+                { key: "cities", type: "json", title: "Cities", default: [{ name: "Shanghai", timeZoneId: "Asia/Shanghai" }] },
+            ]));
+            expect(report.list_problems).toEqual([]);
+            expect(report.manifest?.list_settings.map((setting) => setting.type)).toEqual(["number", "string", "boolean", "enum", "json"]);
+        });
+
+        it.each([
+            [{ key: "", type: "string", title: "A" }, "settings[0].key"],
+            [{ key: "a", type: "date", title: "A" }, "settings[0].type"],
+            [{ key: "a", type: "string" }, "settings[0].title"],
+            [{ key: "a", type: "number", title: "A", default: "5" }, "settings[0].default"],
+            [{ key: "a", type: "enum", title: "A" }, "settings[0].options"],
+            [{ key: "a", type: "enum", title: "A", options: [{ value: "x", title: "X" }], default: "y" }, "settings[0].default"],
+            [{ key: "a", type: "number", title: "A", min: 10, max: 1 }, "settings[0].min"],
+        ])("refuses the setting %j", (setting, field) => {
+            expect(errors_of(with_settings([setting]))).toEqual([field]);
+        });
+
+        it("refuses two settings with one key", () => {
+            expect(errors_of(with_settings([
+                { key: "a", type: "string", title: "A" },
+                { key: "a", type: "boolean", title: "B" },
+            ]))).toEqual(["settings[1].key"]);
+        });
     });
 });

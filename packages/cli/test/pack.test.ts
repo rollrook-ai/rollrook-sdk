@@ -4,7 +4,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { unzipSync } from "fflate";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import { CliError, ManifestValidator, PluginPacker, Scaffolder } from "../src/index.js";
+import { CliError, ManifestValidator, PluginPacker, PluginProject, Scaffolder } from "../src/index.js";
 
 const MANIFEST = {
     id: "octo.pomodoro",
@@ -92,5 +92,31 @@ describe("Scaffolder", () => {
         expect(result.id).toBe("local.weather-board");
         expect(() => Scaffolder.create({ dir: result.dir })).toThrow(CliError);
         expect(() => Scaffolder.create({ dir: join(scratch, "x"), id: "Bad Id" })).toThrow(CliError);
+    });
+});
+
+describe("building with views", () => {
+    it("builds every view's entry into dist", async () => {
+        const result = Scaffolder.create({ dir: join(scratch, "multi"), id: "octo.multi" });
+        writeFileSync(join(result.dir, "popover.html"), "<!doctype html><title>Pick</title><p>Pick</p>");
+        const manifest_path = join(result.dir, ManifestValidator.MANIFEST_FILE);
+        const manifest: unknown = JSON.parse(readFileSync(manifest_path, "utf8"));
+        writeFileSync(manifest_path, JSON.stringify({
+            ...(typeof manifest === "object" ? manifest : {}),
+            main: undefined,
+            views: [
+                { id: "panel", slot: "dock", entry: "index.html", title: "Multi" },
+                { id: "pick", slot: "popover", entry: "popover.html", width: 300, height: 300 },
+            ],
+        }));
+        writeFileSync(join(result.dir, "vite.config.ts"), "export default { base: './' };\n");
+        writeFileSync(join(result.dir, "src", "main.ts"), "document.title = 'built';\n");
+        await new PluginProject(result.dir).build();
+        const list_files = PluginPacker.list_files(join(result.dir, "dist"));
+        expect(list_files).toContain("index.html");
+        expect(list_files).toContain("popover.html");
+        expect(list_files).toContain("rollrook-plugin.json");
+        expect(list_files).toContain("icon.svg");
+        expect(readFileSync(join(result.dir, "dist", "index.html"), "utf8")).toContain("./assets/");
     });
 });

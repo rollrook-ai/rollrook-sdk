@@ -1,6 +1,51 @@
 import { existsSync, readFileSync, statSync } from "node:fs";
 import { extname, isAbsolute, join } from "node:path";
 
+/** Where a view shows in RollRook's stage. */
+export type ViewSlot = "dock" | "sidebar" | "footbar" | "popover";
+
+/** One view of a plugin: a page in one place of the stage. */
+export interface PluginView {
+    id: string;
+    slot: ViewSlot;
+    /** The page, relative to the plugin's root. */
+    entry: string;
+    /** A dock or sidebar view's title. */
+    title: string | undefined;
+    /** A dock or sidebar view's icon, relative to the plugin's root. */
+    icon: string | undefined;
+    /** A footbar view's width in points, or `fill`; a popover's width. */
+    width: number | "fill" | undefined;
+    /** A popover's height in points. */
+    height: number | undefined;
+    /** Which end of the footbar the view sits at. */
+    align: "leading" | "trailing" | undefined;
+    /** Where the view sits among the footbar's items, lower first. */
+    order: number | undefined;
+}
+
+/** The kinds of value a setting holds. */
+export type SettingType = "string" | "number" | "boolean" | "enum" | "json";
+
+/** One choice of an `enum` setting. */
+export interface SettingOption {
+    value: string;
+    title: string;
+}
+
+/** A setting the manifest declares. */
+export interface PluginSetting {
+    key: string;
+    type: SettingType;
+    title: string;
+    /** The value before the user sets one, or undefined for the type's own. */
+    default_value: unknown;
+    list_options: SettingOption[];
+    min: number | undefined;
+    max: number | undefined;
+    step: number | undefined;
+}
+
 /** A plugin's `rollrook-plugin.json`, with the SDK's names. */
 export interface PluginManifest {
     id: string;
@@ -8,8 +53,12 @@ export interface PluginManifest {
     version: string;
     description: string | undefined;
     publisher: string | undefined;
-    main: string;
+    /** The older form's page; `list_views` holds it as the `main` dock view. */
+    main: string | undefined;
     icon: string | undefined;
+    /** The views, the older form's `main` included. */
+    list_views: PluginView[];
+    list_settings: PluginSetting[];
     list_permissions: string[];
     min_rollrook: string | undefined;
     repository: string | undefined;
@@ -53,10 +102,39 @@ export class ManifestValidator {
     static readonly HOST_PATTERN = /^(\*\.)?([a-z0-9]([a-z0-9-]*[a-z0-9])?\.)*[a-z0-9]([a-z0-9-]*[a-z0-9])?$/;
 
     /** The permissions a plugin may ask for, besides `net:<host>`. */
-    static readonly LIST_KNOWN_PERMISSIONS = ["raven", "agents.read"];
+    static readonly LIST_KNOWN_PERMISSIONS = ["raven", "agents.read", "audio", "video"];
 
     /** What every plugin has without asking; listing them is refused as unknown. */
-    static readonly LIST_DEFAULT_PERMISSIONS = ["storage", "files", "ui", "context"];
+    static readonly LIST_DEFAULT_PERMISSIONS = ["context", "storage", "files", "settings", "ui", "system", "plugin"];
+
+    /** A view's id: lowercase letters, digits and dashes. */
+    static readonly VIEW_ID_PATTERN = /^[a-z0-9-]+$/;
+
+    /** The slots a view may show in. */
+    static readonly LIST_SLOTS: readonly ViewSlot[] = ["dock", "sidebar", "footbar", "popover"];
+
+    /** The fields each slot takes besides `id`, `slot` and `entry`. */
+    static readonly map_slot_fields: Record<ViewSlot, string[]> = {
+        dock: ["title", "icon"],
+        sidebar: ["title", "icon"],
+        footbar: ["width", "align", "order"],
+        popover: ["width", "height"],
+    };
+
+    /** The widest a footbar view may be, in points. */
+    static readonly FOOTBAR_MAX_WIDTH = 600;
+
+    /** The largest a popover may be either way, in points. */
+    static readonly POPOVER_MAX_SIZE = 800;
+
+    /** The kinds of value a setting holds. */
+    static readonly LIST_SETTING_TYPES: readonly SettingType[] = ["string", "number", "boolean", "enum", "json"];
+
+    /** The longest a setting's key may be. */
+    static readonly SETTING_KEY_MAX_LENGTH = 200;
+
+    /** The id of the view the older form's `main` page becomes. */
+    static readonly MAIN_VIEW_ID = "main";
 
     /** The prefix of a network permission. */
     static readonly NET_PREFIX = "net:";
@@ -76,6 +154,8 @@ export class ManifestValidator {
         "publisher",
         "main",
         "icon",
+        "views",
+        "settings",
         "permissions",
         "minRollRook",
         "repository",
@@ -122,7 +202,7 @@ export class ManifestValidator {
      * Whether a permission is one RollRook knows.
      *
      * @param permission - the permission as written in the manifest
-     * @returns true for `raven`, `agents.read` and a well-formed `net:<host>`
+     * @returns true for `raven`, `agents.read`, `audio`, `video` and a well-formed `net:<host>` with a dot in its host
      */
     static is_known_permission(permission: string): boolean {
         if (ManifestValidator.LIST_KNOWN_PERMISSIONS.includes(permission)) {
@@ -132,7 +212,8 @@ export class ManifestValidator {
             return false;
         }
         const host = permission.slice(ManifestValidator.NET_PREFIX.length);
-        return ManifestValidator.HOST_PATTERN.test(host);
+        const bare_host = host.startsWith("*.") ? host.slice(2) : host;
+        return ManifestValidator.HOST_PATTERN.test(host) && bare_host.includes(".");
     }
 
     private static failed(message: string): ManifestReport {
@@ -167,8 +248,11 @@ export class ManifestValidator {
         if (publisher !== undefined && id_publisher !== undefined && id_publisher !== publisher) {
             this.warning("publisher", `the id's first part (${id_publisher}) should be the publisher (${publisher})`);
         }
-        const main = this.text_field("main", true);
-        if (main !== undefined) {
+        const has_views = this.record["views"] !== undefined;
+        const main = this.text_field("main", !has_views);
+        if (main !== undefined && has_views) {
+            this.warning("main", "is ignored when views are given");
+        } else if (main !== undefined) {
             this.check_path("main", main);
         }
         const icon = this.text_field("icon", false);
@@ -179,6 +263,21 @@ export class ManifestValidator {
                 this.check_png_square(icon);
             }
         }
+        const list_views = has_views ? this.check_views() : [];
+        if (!has_views && main !== undefined && name !== undefined) {
+            list_views.push({
+                id: ManifestValidator.MAIN_VIEW_ID,
+                slot: "dock",
+                entry: main,
+                title: name,
+                icon: undefined,
+                width: undefined,
+                height: undefined,
+                align: undefined,
+                order: undefined,
+            });
+        }
+        const list_settings = this.check_settings();
         const list_permissions = this.check_permissions();
         const min_rollrook = this.text_field("minRollRook", false);
         if (min_rollrook !== undefined && !ManifestValidator.SEMVER_PATTERN.test(min_rollrook)) {
@@ -199,7 +298,7 @@ export class ManifestValidator {
             || id === undefined
             || name === undefined
             || version === undefined
-            || main === undefined
+            || list_views.length === 0
         ) {
             return { manifest: undefined, list_problems: this.list_problems };
         }
@@ -212,6 +311,8 @@ export class ManifestValidator {
                 publisher,
                 main,
                 icon,
+                list_views,
+                list_settings,
                 list_permissions,
                 min_rollrook,
                 repository,
@@ -275,6 +376,271 @@ export class ManifestValidator {
         }
     }
 
+    private check_views(): PluginView[] {
+        const raw = this.record["views"];
+        if (!Array.isArray(raw) || raw.length === 0) {
+            this.error("views", "must be a non-empty array of views");
+            return [];
+        }
+        const list_views: PluginView[] = [];
+        const set_ids = new Set<string>();
+        for (const [index, item] of raw.entries()) {
+            const view = this.check_view(item, index);
+            if (view === undefined) {
+                continue;
+            }
+            if (set_ids.has(view.id)) {
+                this.error(`views[${index}].id`, `two views are called ${view.id}`);
+            }
+            set_ids.add(view.id);
+            list_views.push(view);
+        }
+        if (list_views.length > 0 && list_views.every((view: PluginView) => view.slot === "popover")) {
+            this.error("views", "every view is a popover, which only another view opens");
+        }
+        return list_views;
+    }
+
+    private check_view(item: unknown, index: number): PluginView | undefined {
+        const field = `views[${index}]`;
+        if (typeof item !== "object" || item === null || Array.isArray(item)) {
+            this.error(field, "must be an object");
+            return undefined;
+        }
+        const view: Record<string, unknown> = { ...item };
+        const id = view["id"];
+        if (typeof id !== "string" || !ManifestValidator.VIEW_ID_PATTERN.test(id)) {
+            this.error(`${field}.id`, "must be lowercase letters, digits and dashes");
+        }
+        const slot = ManifestValidator.LIST_SLOTS.find((candidate: ViewSlot) => candidate === view["slot"]);
+        if (slot === undefined) {
+            this.error(`${field}.slot`, `must be one of ${ManifestValidator.LIST_SLOTS.join(", ")}`);
+        }
+        const entry = view["entry"];
+        if (typeof entry !== "string" || entry === "") {
+            this.error(`${field}.entry`, "must be the path of a page inside the plugin");
+        } else {
+            this.check_path(`${field}.entry`, entry);
+        }
+        if (typeof id !== "string" || slot === undefined || typeof entry !== "string") {
+            return undefined;
+        }
+        const list_allowed = ["id", "slot", "entry", ...ManifestValidator.map_slot_fields[slot]];
+        for (const key of Object.keys(view)) {
+            if (!list_allowed.includes(key)) {
+                this.warning(`${field}.${key}`, `is not a field of a ${slot} view and is ignored`);
+            }
+        }
+        const title = view["title"];
+        if (title !== undefined && (typeof title !== "string" || title.trim() === "")) {
+            this.error(`${field}.title`, "must be a non-empty string");
+        }
+        const icon = view["icon"];
+        if (icon !== undefined) {
+            if (typeof icon !== "string" || !ManifestValidator.LIST_ICON_EXTENSIONS.includes(extname(icon).toLowerCase())) {
+                this.error(`${field}.icon`, "must be a PNG or an SVG");
+            } else if (this.check_path(`${field}.icon`, icon)) {
+                this.check_png_square(icon);
+            }
+        }
+        const width = view["width"];
+        const height = view["height"];
+        const align = view["align"];
+        const order = view["order"];
+        if (slot === "footbar") {
+            if (width !== undefined && width !== "fill" && !ManifestValidator.is_size(width, ManifestValidator.FOOTBAR_MAX_WIDTH)) {
+                this.error(`${field}.width`, `must be "fill" or a number of points from 1 to ${ManifestValidator.FOOTBAR_MAX_WIDTH}`);
+            }
+            if (align !== undefined && align !== "leading" && align !== "trailing") {
+                this.error(`${field}.align`, "must be leading or trailing");
+            }
+            if (order !== undefined && (typeof order !== "number" || !Number.isFinite(order))) {
+                this.error(`${field}.order`, "must be a number");
+            }
+        }
+        if (slot === "popover") {
+            if (!ManifestValidator.is_size(width, ManifestValidator.POPOVER_MAX_SIZE)) {
+                this.error(`${field}.width`, `a popover needs a width from 1 to ${ManifestValidator.POPOVER_MAX_SIZE} points`);
+            }
+            if (!ManifestValidator.is_size(height, ManifestValidator.POPOVER_MAX_SIZE)) {
+                this.error(`${field}.height`, `a popover needs a height from 1 to ${ManifestValidator.POPOVER_MAX_SIZE} points`);
+            }
+        }
+        return {
+            id,
+            slot,
+            entry,
+            title: typeof title === "string" ? title : undefined,
+            icon: typeof icon === "string" ? icon : undefined,
+            width: width === "fill" || typeof width === "number" ? width : undefined,
+            height: typeof height === "number" ? height : undefined,
+            align: align === "leading" || align === "trailing" ? align : undefined,
+            order: typeof order === "number" ? order : undefined,
+        };
+    }
+
+    private check_settings(): PluginSetting[] {
+        const raw = this.record["settings"];
+        if (raw === undefined) {
+            return [];
+        }
+        if (!Array.isArray(raw)) {
+            this.error("settings", "must be an array of settings");
+            return [];
+        }
+        const list_settings: PluginSetting[] = [];
+        const set_keys = new Set<string>();
+        for (const [index, item] of raw.entries()) {
+            const setting = this.check_setting(item, index);
+            if (setting === undefined) {
+                continue;
+            }
+            if (set_keys.has(setting.key)) {
+                this.error(`settings[${index}].key`, `two settings are called ${setting.key}`);
+            }
+            set_keys.add(setting.key);
+            list_settings.push(setting);
+        }
+        return list_settings;
+    }
+
+    private check_setting(item: unknown, index: number): PluginSetting | undefined {
+        const field = `settings[${index}]`;
+        if (typeof item !== "object" || item === null || Array.isArray(item)) {
+            this.error(field, "must be an object");
+            return undefined;
+        }
+        const setting: Record<string, unknown> = { ...item };
+        const key = setting["key"];
+        if (typeof key !== "string" || key === "" || key.length > ManifestValidator.SETTING_KEY_MAX_LENGTH) {
+            this.error(`${field}.key`, `must be a string of 1 to ${ManifestValidator.SETTING_KEY_MAX_LENGTH} characters`);
+        }
+        const type = ManifestValidator.LIST_SETTING_TYPES.find((candidate: SettingType) => candidate === setting["type"]);
+        if (type === undefined) {
+            this.error(`${field}.type`, `must be one of ${ManifestValidator.LIST_SETTING_TYPES.join(", ")}`);
+        }
+        const title = setting["title"];
+        if (typeof title !== "string" || title.trim() === "") {
+            this.error(`${field}.title`, "must be a non-empty string");
+        }
+        if (typeof key !== "string" || type === undefined || typeof title !== "string") {
+            return undefined;
+        }
+        const list_options = type === "enum" ? this.check_options(setting["options"], field) : [];
+        if (type !== "enum" && setting["options"] !== undefined) {
+            this.warning(`${field}.options`, "applies only to enum settings and is ignored");
+        }
+        const map_bounds: Record<string, number | undefined> = {};
+        for (const bound of ["min", "max", "step"]) {
+            const value = setting[bound];
+            if (value === undefined) {
+                continue;
+            }
+            if (type !== "number") {
+                this.warning(`${field}.${bound}`, "applies only to number settings and is ignored");
+            } else if (typeof value !== "number" || !Number.isFinite(value)) {
+                this.error(`${field}.${bound}`, "must be a number");
+            } else {
+                map_bounds[bound] = value;
+            }
+        }
+        const min = map_bounds["min"];
+        const max = map_bounds["max"];
+        if (min !== undefined && max !== undefined && min > max) {
+            this.error(`${field}.min`, "is greater than max");
+        }
+        const default_value = setting["default"];
+        if (default_value !== undefined) {
+            this.check_default({
+                field: `${field}.default`,
+                type,
+                value: default_value,
+                list_options,
+                min,
+                max,
+            });
+        }
+        for (const name of Object.keys(setting)) {
+            if (!["key", "type", "title", "default", "options", "min", "max", "step"].includes(name)) {
+                this.warning(`${field}.${name}`, "is not a field of a setting and is ignored");
+            }
+        }
+        return {
+            key,
+            type,
+            title,
+            default_value,
+            list_options,
+            min,
+            max,
+            step: map_bounds["step"],
+        };
+    }
+
+    private check_options(raw: unknown, field: string): SettingOption[] {
+        if (!Array.isArray(raw) || raw.length === 0) {
+            this.error(`${field}.options`, "an enum setting needs options: [{ value, title }]");
+            return [];
+        }
+        const list_options: SettingOption[] = [];
+        for (const option of raw) {
+            if (
+                typeof option === "object"
+                && option !== null
+                && typeof option.value === "string"
+                && typeof option.title === "string"
+            ) {
+                list_options.push({ value: option.value, title: option.title });
+            } else {
+                this.error(`${field}.options`, "each option is { value, title }, both strings");
+            }
+        }
+        return list_options;
+    }
+
+    private check_default(check: {
+        field: string;
+        type: SettingType;
+        value: unknown;
+        list_options: SettingOption[];
+        min: number | undefined;
+        max: number | undefined;
+    }): void {
+        const { field, type, value } = check;
+        const is_valid = type === "string" ? typeof value === "string"
+            : type === "number" ? typeof value === "number" && Number.isFinite(value)
+                : type === "boolean" ? typeof value === "boolean"
+                    : type === "enum" ? check.list_options.some((option: SettingOption) => option.value === value)
+                        : ManifestValidator.is_json(value);
+        if (!is_valid) {
+            this.error(field, type === "enum" ? "must be one of the options' values" : `must be a ${type} value`);
+            return;
+        }
+        if (
+            typeof value === "number"
+            && ((check.min !== undefined && value < check.min) || (check.max !== undefined && value > check.max))
+        ) {
+            this.warning(field, "lies outside min and max; RollRook clamps it");
+        }
+    }
+
+    private static is_size(value: unknown, maximum: number): boolean {
+        return typeof value === "number" && value >= 1 && value <= maximum;
+    }
+
+    private static is_json(value: unknown): boolean {
+        if (value === null || typeof value === "string" || typeof value === "boolean") {
+            return true;
+        }
+        if (typeof value === "number") {
+            return Number.isFinite(value);
+        }
+        if (Array.isArray(value)) {
+            return value.every((item: unknown) => ManifestValidator.is_json(item));
+        }
+        return typeof value === "object" && Object.values(value).every((item: unknown) => ManifestValidator.is_json(item));
+    }
+
     private check_permissions(): string[] {
         const raw = this.record["permissions"];
         if (raw === undefined) {
@@ -291,7 +657,7 @@ export class ManifestValidator {
             } else if (ManifestValidator.LIST_DEFAULT_PERMISSIONS.includes(permission)) {
                 this.error("permissions", `${permission} is granted to every plugin; remove it, RollRook refuses permissions it does not know`);
             } else if (!ManifestValidator.is_known_permission(permission)) {
-                this.error("permissions", `${permission} is not a known permission (raven, agents.read, net:<host>)`);
+                this.error("permissions", `${permission} is not a known permission (raven, agents.read, audio, video, net:<host>)`);
             } else if (list_permissions.includes(permission)) {
                 this.warning("permissions", `${permission} is listed twice`);
             } else {
