@@ -31,7 +31,7 @@ The command line keeps the token in `$XDG_CONFIG_HOME/rollrook/plugin-cli.json` 
 
 ## Publishing
 
-`POST /api/v1/plugins` takes `Authorization: Bearer <token>`, `Content-Type: application/zip`, and the `.rrplugin` file as the body (at most 20 MiB). It answers:
+`POST /api/v1/plugins` takes `Authorization: Bearer <token>`, `Content-Type: application/zip`, and the `.rrplugin` file as the body. It answers:
 
 - `201 {"id", "version", "url"}`, where `url` is the plugin's page on the site.
 - `400 {"error", "problems": [...]}` when automatic checks fail.
@@ -41,7 +41,7 @@ The command line keeps the token in `$XDG_CONFIG_HOME/rollrook/plugin-cli.json` 
 
 A package is listed as soon as it passes the automatic checks; no person reviews it. The checks are:
 
-- The zip is well formed. It has no absolute paths, no `..` parts and no symlinks, at most 500 files, and at most 50 MiB unpacked.
+- The zip is well formed. It has no absolute paths, no `..` parts and no symlinks, and every entry is intact.
 - `rollrook-plugin.json` sits at the root, is a JSON object, and has `id`, `name` (at most 40 characters), `version` (`x.y.z`), `publisher` (equal to the id's prefix) and `description` (at most 200 characters).
 - There is at least one view. Every view `entry` and `icon`, the plugin `icon` and `contributes.raven.skill` name files in the package.
 - Every permission is one RollRook knows: `raven`, `agents.read`, `audio`, `video`, `people.read`, `net:<host>`, `net:*.<host>` or `net:*`.

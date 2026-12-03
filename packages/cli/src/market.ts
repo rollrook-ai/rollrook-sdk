@@ -56,9 +56,6 @@ export class MarketClient {
     /** The environment variable naming another site. */
     static readonly SITE_VARIABLE = "ROLLROOK_SITE";
 
-    /** The largest package the market takes. */
-    static readonly MAX_PACKAGE_BYTES = 20 * 1024 * 1024;
-
     /** The answer to a sign-in request or an approved poll. */
     static readonly STATUS_OK = 200;
     /** A published version. */
@@ -250,12 +247,9 @@ export class MarketClient {
      *
      * @param package_bytes - the package's bytes
      * @returns the id, version and page of the published plugin
-     * @throws MarketError when the package is too large, fails the market's checks, or is refused
+     * @throws MarketError when the package fails the market's checks, or is refused
      */
     async publish(package_bytes: Uint8Array): Promise<MarketPublishResult> {
-        if (package_bytes.byteLength > MarketClient.MAX_PACKAGE_BYTES) {
-            throw new MarketError(`the package is ${package_bytes.byteLength} bytes; the market takes at most ${MarketClient.MAX_PACKAGE_BYTES}`);
-        }
         const response = await this.request({
             method: "POST",
             path: "/api/v1/plugins",
