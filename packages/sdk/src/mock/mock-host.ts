@@ -112,6 +112,8 @@ export class MockHost {
     /** The largest a popover or settings view may be. */
     static readonly VIEW_MAX_SIZE = 800;
 
+    private static installed: MockHost | undefined = undefined;
+
     private readonly plugin_id: string;
     private readonly plugin_version: string;
     private readonly app_version: string;
@@ -184,7 +186,18 @@ export class MockHost {
         }
         const host = new MockHost(options);
         host.attach();
+        MockHost.installed = host;
         return host;
+    }
+
+    /**
+     * The mock host installed on this page, so a test or a script can drive
+     * it as RollRook would.
+     *
+     * @returns the host, or undefined when none is installed
+     */
+    static current(): MockHost | undefined {
+        return MockHost.installed;
     }
 
     /** The view this page is, as the mock picked it from the manifest. */
@@ -219,6 +232,9 @@ export class MockHost {
         document.getElementById(MockHost.THEME_STYLE_ID)?.remove();
         Reflect.deleteProperty(globalThis, "webkit");
         Reflect.deleteProperty(globalThis, ContextApi.GLOBAL_NAME);
+        if (MockHost.installed === this) {
+            MockHost.installed = undefined;
+        }
     }
 
     /** Switch between the light and the dark theme, as the user would in RollRook. */

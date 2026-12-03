@@ -242,6 +242,14 @@ describe("MockHost", () => {
         expect(list_events).toEqual([{ id: "a" }, { id: "a", start: undefined, end: undefined, due: "2026-12-06" }]);
     });
 
+    it("is the current host until it is uninstalled", () => {
+        expect(MockHost.current()).toBe(host);
+        host?.uninstall();
+        expect(MockHost.current()).toBeUndefined();
+        host = MockHost.install({ manifest: MANIFEST, is_dark: false });
+        expect(MockHost.current()).toBe(host);
+    });
+
     it("opens a view at the state a tool's result offered", () => {
         const list_opens: unknown[] = [];
         const stop = events.on("view.open", (open) => list_opens.push(open));
