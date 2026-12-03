@@ -122,6 +122,7 @@ Before the page's own scripts run, RollRook sets `window.__rollrook = { protocol
 | `ui.caption` | `{ text }`: a line under a `sidebar` view's button; `null` clears | `{}` | |
 | `ui.width` | `{ width }`: a `footbar` view's width in points | `{}` | |
 | `ui.height` | `{ height }`: a `settings` view's height, or a popover's, in points | `{}` | |
+| `ui.context` | `{ title, detail }`, or `{ title: null }`: what a `sidebar` view's page shows, for the assistant beside it | `{}` | |
 | `ui.openView` | `{ viewId }`: show a `dock` or `sidebar` view | `{}` | |
 | `ui.popover` | `{ viewId }`: open a `popover` view anchored to the calling view | `{}` | |
 | `ui.closePopover` | | `{}` | |
@@ -153,6 +154,7 @@ Values:
 - An agent's `harness` is `claude`, `codex` or `agy`; its `state` one of `idle`, `thinking`, `working`, `needs_approval`, `needs_input`, `compacting`, `done`, `error`, `rate_limited`, `ended` (new states may come); `host` the name of the machine it runs on.
 - An account is `{ harness, signedInAs, plan, isDefault, error, fetchedAt, limits: [{ id, title, usedPercent, resetsAt, severity }] }`; `signedInAs`, `plan`, `error`, `fetchedAt` and `resetsAt` may be `null`; times are ISO 8601; `severity` is `normal`, `warning` or `critical`. `nextRefreshAt` is the time of the next read, `null` while one runs.
 - A track is `{ target, name, iconURL, isPlaying, isCapturing, hasVideo, settings }`, `hasVideo` only on a tab's. `target` is `{ kind: "app", bundleId }` or `{ kind: "tab", sessionId, tabId }`; `iconURL` an asset URL for an app, the page's icon for a tab, or `null`. `settings` is `{ isTakenOver, isMuted, volume (0–2), pan (−1–1), isLeftInverted, isRightInverted, isSwapped, width (0–2), isEqualizerEnabled, equalizerGains (ten, −12–12 dB, at 32, 64, 125, 250, 500, 1k, 2k, 4k, 8k, 16k Hz), reverbRoom (one of `smallRoom`, `mediumRoom`, `largeRoom`, `mediumHall`, `largeHall`, `plate`, `cathedral`), reverbMix (0–1) }`. Settings are clamped as they are taken; a name not among them is `invalid:`.
+- `ui.context` lets the assistant in the dock know what a sidebar page shows: while the page shows, a chip over the assistant's box carries `title` (1 to 80 characters), and each request sent with the chip tells the assistant `detail` (at most 2000 characters), such as which document and part of it is open, with the ids the plugin's tools take. Call it again as that changes; the conversation shown stays, since a page keeps one chip. `null` takes the chip away, and the user can too.
 - `files` paths are relative to the plugin's data folder; `..`, absolute paths and links out of it are refused. `storage` keys are strings of at most 200 characters, its whole file at most 5 MB.
 
 ### Events

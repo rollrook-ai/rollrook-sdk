@@ -109,6 +109,11 @@ export class MockHost {
     /** The width of the sheet a settings view shows in, as Settings' pane. */
     static readonly SETTINGS_SHEET_WIDTH = 520;
 
+    /** The longest title and detail `ui.context` takes. */
+    static readonly CONTEXT_TITLE_MAX = 80;
+
+    static readonly CONTEXT_DETAIL_MAX = 2000;
+
     /** The largest a popover or settings view may be. */
     static readonly VIEW_MAX_SIZE = 800;
 
@@ -142,6 +147,7 @@ export class MockHost {
     private usage_read_at = new Date();
     private conversation_count = 0;
     private reported_width: number | undefined = undefined;
+    private shown_context: { title: string; detail: string } | undefined = undefined;
 
     private constructor(options: MockHostOptions) {
         const manifest = Wire.is_record(options.manifest) ? options.manifest : {};
@@ -203,6 +209,11 @@ export class MockHost {
     /** The view this page is, as the mock picked it from the manifest. */
     get current_view(): MockView {
         return this.view;
+    }
+
+    /** What a sidebar view last told the assistant it shows with `ui.context`, or undefined. */
+    get page_context_shown(): { title: string; detail: string } | undefined {
+        return this.shown_context;
     }
 
     /** The width a footbar view last reported with `ui.width`, or undefined. */
@@ -428,6 +439,8 @@ export class MockHost {
                 return this.ui_width(params);
             case "ui.openView":
                 return this.open_view(params);
+            case "ui.context":
+                return this.page_context(params);
             case "ui.popover":
                 return this.open_popover(params);
             case "ui.closePopover":
@@ -886,6 +899,26 @@ export class MockHost {
             throw new Error("invalid: a width is a positive number of points");
         }
         this.reported_width = width;
+        return {};
+    }
+
+    private page_context(params: Record<string, unknown>): JsonValue {
+        if (this.view.slot !== "sidebar") {
+            throw new Error("invalid: ui.context is for a sidebar view's page");
+        }
+        const title = params["title"];
+        if (title === null || title === undefined) {
+            this.shown_context = undefined;
+            return {};
+        }
+        const detail = params["detail"] ?? "";
+        if (typeof title !== "string" || title.trim() === "" || title.length > MockHost.CONTEXT_TITLE_MAX) {
+            throw new Error(`invalid: ui.context takes a title of 1 to ${MockHost.CONTEXT_TITLE_MAX} characters, or null`);
+        }
+        if (typeof detail !== "string" || detail.length > MockHost.CONTEXT_DETAIL_MAX) {
+            throw new Error(`invalid: ui.context takes a detail of at most ${MockHost.CONTEXT_DETAIL_MAX} characters`);
+        }
+        this.shown_context = { title: title.trim(), detail: detail.trim() };
         return {};
     }
 

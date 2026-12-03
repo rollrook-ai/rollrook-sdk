@@ -125,6 +125,7 @@ import { agents, assets, assistant, audio, calendar, context, events, files, net
 | `ui.width(points)` | a footbar view's width | |
 | `ui.height(points)` | a settings view's height, or the popover's | |
 | `ui.open_view(view_id)` | shows a dock or sidebar view | |
+| `ui.context(title \| undefined, detail?)` | tells the assistant in the dock what a sidebar page shows: a chip with `title`, and `detail` (its ids for your tools) under each request | |
 | `ui.popover(view_id)` / `ui.close_popover()` | opens a popover view anchored to this view, closes it | |
 | `ui.open_settings("plugin" \| "code_agents")` | opens Settings at the plugin or the code agent accounts | |
 | `system.open_url(url)` | opens an http(s) page in the user's browser | |

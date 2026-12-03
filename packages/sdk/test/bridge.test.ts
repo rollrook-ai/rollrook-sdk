@@ -127,6 +127,16 @@ describe("Bridge", () => {
         expect(AudioApi.level_key({ kind: "app", bundle_id: "com.apple.Music" })).toBe("app:com.apple.Music");
     });
 
+    it("sends a page's context under its wire name", async () => {
+        const list_messages = install_handler(async () => ({}));
+        await ui.context("Quarterly review", "Deck d1, slide 2 of 9.");
+        await ui.context(undefined);
+        expect(list_messages).toEqual([
+            { method: "ui.context", params: { title: "Quarterly review", detail: "Deck d1, slide 2 of 9." } },
+            { method: "ui.context", params: { title: null } },
+        ]);
+    });
+
     it("points assets at rollrook-asset:// inside RollRook and at placeholders outside", () => {
         expect(assets.harness("claude")).toMatch(/^data:image\/svg\+xml,/);
         install_handler(async () => ({}));

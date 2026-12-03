@@ -55,6 +55,19 @@ export class UiApi {
     }
 
     /**
+     * Tell the assistant in the dock what this sidebar view's page shows:
+     * while the page shows, a chip over the assistant's box carries the
+     * title, and each request sent with it tells the assistant the detail.
+     * Call it again as what the page shows changes.
+     *
+     * @param title - a short name of what is shown, 1 to 80 characters; undefined takes the chip away
+     * @param detail - a few sentences for the assistant, at most 2000 characters: what is open, with the ids its tools take
+     */
+    async context(title: string | undefined, detail = ""): Promise<void> {
+        await Bridge.call("ui.context", title === undefined ? { title: null } : { title, detail });
+    }
+
+    /**
      * Show one of the plugin's dock or sidebar views.
      *
      * @param view_id - the view's id in the manifest

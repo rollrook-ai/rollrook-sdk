@@ -250,6 +250,21 @@ describe("MockHost", () => {
         expect(MockHost.current()).toBe(host);
     });
 
+    it("keeps what a sidebar page says it shows and refuses it elsewhere", async () => {
+        await expect(ui.context("Deck")).rejects.toThrow(InvalidParamsError);
+        host?.uninstall();
+        host = MockHost.install({
+            manifest: { ...MANIFEST, views: [...MANIFEST.views, { id: "page", slot: "sidebar", entry: "page.html" }] },
+            view_id: "page",
+            is_dark: false,
+        });
+        await ui.context("Quarterly review", "Slide 2 of 9.");
+        expect(host?.page_context_shown).toEqual({ title: "Quarterly review", detail: "Slide 2 of 9." });
+        await expect(ui.context("x".repeat(81))).rejects.toThrow(InvalidParamsError);
+        await ui.context(undefined);
+        expect(host?.page_context_shown).toBeUndefined();
+    });
+
     it("opens a view at the state a tool's result offered", () => {
         const list_opens: unknown[] = [];
         const stop = events.on("view.open", (open) => list_opens.push(open));
