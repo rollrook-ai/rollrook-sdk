@@ -76,9 +76,14 @@ A plugin summary is:
 - `GET /api/v1/plugins?q=<text>&sort=popular|recent` returns `{"plugins": [summary, ...]}`. `q` matches id, name, publisher and description, ignoring case. Popular is the default sort.
 - Adding `page=<n>` (from 1) and optionally `per_page=<n>` (default 24, at most 100) returns one page of the same results, `{"plugins": [summary, ...], "page": n, "per_page": n, "total": n}`, where `total` counts every match. A page past the end has no plugins. A `page` or `per_page` that is not a whole number from 1, or a `per_page` over 100, answers `400`. Without `page` the answer is every match, unpaged, as RollRook reads it.
 - `GET /api/v1/plugins?ids=a.b,c.d` returns the summaries of just those ids, for update checks. Ids unknown or taken down are left out.
-- `GET /api/v1/plugins/<id>` returns the summary plus `"versions": [{"version", "published_at", "size", "sha256", "min_rollrook"}]` (newest first) and `"readme"`. `readme` is the package's `README.md` text, or null. A plugin unknown or taken down answers `404`.
-- `GET /api/v1/plugins/<id>/icon` returns the latest package's icon, SVG or PNG, with `Content-Security-Policy: default-src 'none'; style-src 'unsafe-inline'` and `X-Content-Type-Options: nosniff`.
+- `GET /api/v1/plugins/<id>` returns the summary plus `"versions": [{"version", "published_at", "size", "sha256", "min_rollrook"}]` (newest first), `"readme"`, `"files_url"` and `"images"`. `readme` is the package's `README.md` text, or null. `files_url` is where the latest package's pictures are served, ending in a slash (`/api/v1/plugins/<id>/files/`). `images` lists those pictures as paths from the package root, sorted. A plugin unknown or taken down answers `404`.
+- `GET /api/v1/plugins/<id>/icon` returns the latest package's icon, SVG or PNG, with `Content-Security-Policy: default-src 'none'; style-src 'unsafe-inline'; sandbox` and `X-Content-Type-Options: nosniff`.
+- `GET /api/v1/plugins/<id>/files/<path>` returns a picture inside the latest package: PNG, JPEG (`.jpg` or `.jpeg`), WebP, GIF or SVG, chosen by extension, at most 5 MiB, under the same headers as the icon. `<path>` is the file's path from the package root, each part percent-encoded. A path with an empty, `.` or `..` part or a backslash, a file that is not one of those pictures, or one the latest package does not hold answers `404`; a picture over 5 MiB answers `413`.
 - `GET /download/plugins/<id>/<version>.rrplugin` and `GET /download/plugins/<id>/latest.rrplugin` return the package as `application/zip`, and count a download on GET.
+
+## Pictures in a readme
+
+The plugin's page on the site renders `README.md` as Markdown, with raw HTML shown as text. A picture the readme names by a relative path inside the package, such as `![Overview](screenshots/overview.png)` or `./screenshots/overview.png`, is shown in place from `files_url`, lazily, at the readme's full width. The path is read from the package root; a query or fragment is ignored, and a path that leaves the package or names a file not in `images` shows the picture's alt text instead. Pictures on other sites (`https://...`) are not loaded: the page shows a link to them, so visitors' browsers contact no other site and the pictures cannot change after the package is published. Keep screenshots in the package, under 5 MiB each.
 
 ## Taking a plugin down
 
@@ -87,7 +92,7 @@ A plugin summary is:
 ## In RollRook
 
 - Settings › Plugins has two tabs. Installed lists what is installed. Market searches the market, shows each plugin's icon, name, publisher, description and permissions, and installs one after the user allows its permissions.
-- `rollrook://plugins/install?id=<id>` opens the Market at that plugin. The site's "Open in RollRook" button uses it.
+- `rollrook://plugins/install?id=<id>` opens the Market at that plugin.
 - A plugin installed from the market records its source as `market` with its version. RollRook checks those plugins against `?ids=` at launch and then every hour.
   - When a newer version needs no permission beyond those granted, RollRook installs it by itself.
   - Otherwise RollRook shows an Update button, which asks first.
