@@ -6,7 +6,8 @@ export type Unsubscribe = () => void;
 
 /**
  * The events RollRook delivers by calling `window.__rollrookEvent(name, payload)`.
- * The receiver is installed the first time a handler subscribes.
+ * The SDK installs the receiver as it loads, since RollRook sends events only
+ * after the page has loaded.
  */
 export class Events {
     /** The global function RollRook calls to deliver an event. */
@@ -15,7 +16,12 @@ export class Events {
     private static readonly map_parsers: { [K in EventName]: (raw: unknown) => EventMap[K] } = {
         "theme": (raw: unknown) => Wire.theme(raw),
         "visibility": (raw: unknown) => Wire.visibility(raw),
+        "settings.changed": (raw: unknown) => Wire.setting_values(raw),
+        "message": (raw: unknown) => Wire.plugin_message(raw),
         "raven.turn": (raw: unknown) => Wire.raven_turn(raw),
+        "usage.changed": (raw: unknown) => Wire.usage_snapshot(raw),
+        "audio.tracks": (raw: unknown) => Wire.audio_tracks(raw),
+        "audio.levels": (raw: unknown) => Wire.audio_levels(raw),
     };
 
     private readonly map_listeners = new Map<string, Set<(raw: unknown) => void>>();

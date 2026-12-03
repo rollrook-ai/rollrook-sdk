@@ -3,15 +3,19 @@ import { Events } from "../src/index.js";
 
 const THEME_PAYLOAD = {
     isDark: true,
+    isHighContrast: false,
     colors: {
         background: "#000",
         surface: "#111",
+        sidebar: "#0a0a0a",
         text: "#fff",
         secondaryText: "#ccc",
         tertiaryText: "#999",
         separator: "#333",
         accent: "#fff",
+        onAccent: "#000",
         caution: "#f00",
+        segment: "#fc0",
     },
 };
 
@@ -33,7 +37,11 @@ describe("Events", () => {
         const handler = vi.fn();
         events.on("theme", handler);
         events.dispatch("theme", THEME_PAYLOAD);
-        expect(handler.mock.calls[0]?.[0]).toMatchObject({ is_dark: true, colors: { secondary_text: "#ccc" } });
+        expect(handler.mock.calls[0]?.[0]).toMatchObject({
+            is_dark: true,
+            is_high_contrast: false,
+            colors: { secondary_text: "#ccc", on_accent: "#000", segment: "#fc0" },
+        });
     });
 
     it("stops delivering after unsubscribe", () => {
@@ -44,7 +52,7 @@ describe("Events", () => {
         unsubscribe();
         events.dispatch("raven.turn", { conversationId: "c1", isRunning: false, answer: "done" });
         expect(handler).toHaveBeenCalledTimes(1);
-        expect(handler).toHaveBeenCalledWith({ conversation_id: "c1", is_running: true, answer: undefined });
+        expect(handler).toHaveBeenCalledWith({ conversation_id: "c1", is_running: true, answer: "" });
     });
 
     it("routes each event only to its own handlers and ignores unknown ones", () => {

@@ -1,0 +1,73 @@
+import { Bridge } from "./bridge.js";
+import type { AgentHarness } from "./types.js";
+
+/**
+ * URLs of the pictures RollRook shares with every plugin, served from
+ * `rollrook-asset://`. Outside RollRook, where that scheme does not exist,
+ * each helper returns a neutral placeholder as a `data:` URL instead.
+ */
+export class AssetsApi {
+    /** The scheme RollRook serves its shared pictures from. */
+    static readonly SCHEME = "rollrook-asset://";
+
+    /** The letter each code agent's placeholder mark shows. */
+    static readonly map_harness_letters: Record<AgentHarness, string> = {
+        claude: "C",
+        codex: "X",
+        agy: "A",
+    };
+
+    /**
+     * @param name - the code agent
+     * @returns the URL of its mark, a PNG in its colors
+     */
+    harness(name: AgentHarness): string {
+        if (Bridge.is_native()) {
+            return `${AssetsApi.SCHEME}harness/${name}.png`;
+        }
+        return AssetsApi.data_url(
+            `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 16 16"><circle cx="8" cy="8" r="7.5" fill="#3a3a3c"/>`
+            + `<text x="8" y="11.4" font-family="-apple-system,sans-serif" font-size="9.5" font-weight="600" fill="#f5f5f7" text-anchor="middle">${AssetsApi.map_harness_letters[name]}</text></svg>`,
+        );
+    }
+
+    /**
+     * An interface icon, drawn in `currentColor`. Show it as a CSS mask so it
+     * takes the text's color: an `<img>` draws `currentColor` as black.
+     *
+     * @param name - the icon's name, as Lucide names it, e.g. `clock`
+     * @returns the URL of its SVG
+     */
+    icon(name: string): string {
+        if (Bridge.is_native()) {
+            return `${AssetsApi.SCHEME}icon/${encodeURIComponent(name)}.svg`;
+        }
+        return AssetsApi.data_url(
+            `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><rect x="4" y="4" width="16" height="16" rx="4"/><circle cx="12" cy="12" r="2"/></svg>`,
+        );
+    }
+
+    /**
+     * @param bundle_id - an app's bundle identifier, e.g. `com.apple.Music`
+     * @returns the URL of the app's icon, a PNG
+     */
+    app_icon(bundle_id: string): string {
+        if (Bridge.is_native()) {
+            return `${AssetsApi.SCHEME}app-icon/${encodeURIComponent(bundle_id)}.png`;
+        }
+        const letter = (bundle_id.split(".").at(-1) ?? "?").charAt(0).toUpperCase();
+        return AssetsApi.data_url(
+            `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32"><defs><linearGradient id="g" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#8e8e93"/><stop offset="1" stop-color="#636366"/></linearGradient></defs>`
+            + `<rect x="2" y="2" width="28" height="28" rx="7" fill="url(#g)"/>`
+            + `<text x="16" y="21.5" font-family="-apple-system,sans-serif" font-size="15" font-weight="600" fill="#fff" text-anchor="middle">${AssetsApi.escape_xml(letter)}</text></svg>`,
+        );
+    }
+
+    private static data_url(svg: string): string {
+        return `data:image/svg+xml,${encodeURIComponent(svg)}`;
+    }
+
+    private static escape_xml(text: string): string {
+        return text.replaceAll("&", "&amp;").replaceAll("<", "&lt;").replaceAll(">", "&gt;");
+    }
+}

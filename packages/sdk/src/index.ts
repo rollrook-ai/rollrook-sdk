@@ -1,15 +1,23 @@
 import { AgentsApi } from "./agents.js";
+import { AssetsApi } from "./assets.js";
+import { AudioApi } from "./audio.js";
 import { ContextApi } from "./context.js";
 import { Events } from "./events.js";
 import { FilesApi } from "./files.js";
 import { NetApi } from "./net.js";
+import { PluginApi } from "./plugin.js";
 import { RavenApi } from "./raven.js";
+import { SettingsApi } from "./settings.js";
 import { StorageApi } from "./storage.js";
+import { SystemApi } from "./system.js";
 import { ThemeApi } from "./theme.js";
 import { UiApi } from "./ui.js";
 import { UsageApi } from "./usage.js";
+import { VideoApi } from "./video.js";
 
 export { AgentsApi } from "./agents.js";
+export { AssetsApi } from "./assets.js";
+export { AudioApi } from "./audio.js";
 export { Bridge } from "./bridge.js";
 export type { BridgeHandler, BridgeMessage } from "./bridge.js";
 export { ContextApi } from "./context.js";
@@ -26,12 +34,23 @@ export { Events } from "./events.js";
 export type { Unsubscribe } from "./events.js";
 export { FilesApi } from "./files.js";
 export { NetApi } from "./net.js";
+export { PluginApi } from "./plugin.js";
 export { RavenApi } from "./raven.js";
 export type { RavenWaitOptions } from "./raven.js";
+export { SettingsApi } from "./settings.js";
 export { StorageApi } from "./storage.js";
+export { SystemApi } from "./system.js";
 export { ThemeApi } from "./theme.js";
 export type {
+    AgentHarness,
     AgentSession,
+    AudioLevel,
+    AudioLevels,
+    AudioSettings,
+    AudioStatus,
+    AudioTarget,
+    AudioTrack,
+    AudioTracksChange,
     EventMap,
     EventName,
     FetchRequest,
@@ -39,24 +58,38 @@ export type {
     FileEntry,
     JsonObject,
     JsonValue,
+    KnownAgentState,
     PluginContext,
+    PluginMessage,
     RavenAnswer,
     RavenTurn,
+    ReverbRoom,
+    SettingValues,
+    SettingsPane,
     Theme,
     ThemeColors,
     UsageAccount,
     UsageLimit,
+    UsageSeverity,
+    UsageSnapshot,
+    ViewSlot,
     VisibilityChange,
 } from "./types.js";
 export { UiApi } from "./ui.js";
 export { UsageApi } from "./usage.js";
+export { VideoApi } from "./video.js";
 export { Wire } from "./wire.js";
 
 /** RollRook's events: `events.on(name, handler)` returns an unsubscribe. */
 export const events = new Events();
 
+events.install();
+
 /** The plugin's identity and the app it runs in. */
 export const context = new ContextApi();
+
+/** The settings the manifest declares. */
+export const settings = new SettingsApi();
 
 /** Small JSON values by key. */
 export const storage = new StorageApi();
@@ -73,10 +106,25 @@ export const agents = new AgentsApi();
 /** Code agent plan limits. Needs `agents.read`. */
 export const usage = new UsageApi();
 
+/** The mixer. Needs `audio`. */
+export const audio = new AudioApi();
+
+/** Chrome tabs' videos in the sidebar. Needs `video`. */
+export const video = new VideoApi();
+
+/** The user's browser. */
+export const system = new SystemApi();
+
+/** The plugin's other running views. */
+export const plugin = new PluginApi();
+
+/** RollRook's shared pictures. */
+export const assets = new AssetsApi();
+
 /** Fetch through RollRook. Needs `net:<host>`. */
 export const net = new NetApi();
 
-/** Toasts and the tab's badge. */
+/** Toasts, badges, captions, widths, views, popovers and Settings. */
 export const ui = new UiApi();
 
 /** RollRook's theme as CSS variables. */

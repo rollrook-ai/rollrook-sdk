@@ -1,50 +1,72 @@
+import { AssetsApi } from "../assets.js";
 import { Bridge } from "../bridge.js";
 import type { BridgeHandler } from "../bridge.js";
 import { ContextApi } from "../context.js";
 import { Events } from "../events.js";
 import { StorageApi } from "../storage.js";
 import { ThemeApi } from "../theme.js";
-import type { JsonObject, JsonValue, RavenAnswer } from "../types.js";
+import type { JsonObject, JsonValue, RavenAnswer, ViewSlot } from "../types.js";
 import { Wire } from "../wire.js";
 import { MockSamples } from "./samples.js";
 import { MockToolbar } from "./toolbar.js";
 
 /** How the mock host is set up. */
 export interface MockHostOptions {
-    /** The plugin's `rollrook-plugin.json`; its id, version and permissions are used. */
+    /** The plugin's `rollrook-plugin.json`: its id, version, views, settings and permissions are used. */
     manifest?: unknown;
     /** The permissions to grant, instead of the manifest's; all are granted when neither is given. */
     list_permissions?: string[];
+    /** The view this page is; by default the `rr-view` query parameter, the view whose entry is this page, or the first view. */
+    view_id?: string;
     /** Start in the dark theme. Defaults to the theme last switched to, then the browser's preference. */
     is_dark?: boolean;
+    /** Start in the high-contrast theme. */
+    is_high_contrast?: boolean;
     /** How long Raven thinks before it starts answering, in milliseconds. */
     raven_delay_ms?: number;
-    /** Show the floating toolbar with the theme and visibility switches. Defaults to true. */
+    /** Show the floating toolbar with the theme and visibility switches. Defaults to true in a top-level page. */
     show_toolbar?: boolean;
     /** The RollRook version the mock reports. */
     app_version?: string;
+}
+
+/** A view of the manifest, as the mock reads it. */
+export interface MockView {
+    id: string;
+    slot: ViewSlot;
+    entry: string;
+    width: number | undefined;
+    height: number | undefined;
 }
 
 /**
  * A stand-in for RollRook in an ordinary browser, so a plugin can be built
  * with `vite dev`. It installs the same bridge RollRook does
  * (`window.webkit.messageHandlers.rollrook`, `window.__rollrook`, the theme's
- * CSS variables) and answers every method: storage and files live in
- * `localStorage`, Raven gives canned answers after a delay with `raven.turn`
- * events, and agents and usage return sample data.
+ * CSS variables) and answers every method: storage, files and settings live
+ * in `localStorage`, Raven gives canned answers with `raven.turn` events,
+ * agents, usage and audio return sample data that moves, popovers open as
+ * an overlay, and instances in other frames and tabs of the same origin
+ * reach one another through a broadcast channel.
  */
 export class MockHost {
     /** The prefix of every `localStorage` key the mock writes. */
     static readonly STORAGE_PREFIX = "rollrook-mock";
 
-    /** The id of the `<style>` holding the theme's variables. */
-    static readonly THEME_STYLE_ID = "rollrook-mock-theme";
-
-    /** The permissions every plugin has without asking. */
-    static readonly LIST_DEFAULT_PERMISSIONS = ["storage", "files", "ui", "context"];
-
     /** The `localStorage` key that remembers the theme the toolbar switched to. */
     static readonly THEME_KEY = "rollrook-mock/theme";
+
+    /** The `localStorage` key that remembers whether the high-contrast theme is on. */
+    static readonly CONTRAST_KEY = "rollrook-mock/high-contrast";
+
+    /** The query parameter naming the view a page is. */
+    static readonly VIEW_PARAMETER = "rr-view";
+
+    /** The id of the `<style>` holding the theme's variables, as RollRook names it. */
+    static readonly THEME_STYLE_ID = "rollrook-theme";
+
+    /** The permissions every plugin has without asking. */
+    static readonly LIST_DEFAULT_PERMISSIONS = ["context", "storage", "files", "settings", "ui", "system", "plugin"];
 
     /** Raven's default delay before answering. */
     static readonly RAVEN_DELAY_MS = 900;
@@ -58,39 +80,77 @@ export class MockHost {
     /** The largest total size of the storage values, as the host enforces it. */
     static readonly STORAGE_MAX_BYTES = 5 * 1024 * 1024;
 
+    /** How long a usage read takes in the mock. */
+    static readonly USAGE_READ_MS = 1200;
+
+    /** How often the mock reads usage by itself. */
+    static readonly USAGE_INTERVAL_MS = 30_000;
+
+    /** How often the meters send levels, about 30 times a second. */
+    static readonly METER_INTERVAL_MS = 33;
+
+    /** The message a popover frame posts to its opener to close. */
+    static readonly CLOSE_POPOVER_MESSAGE = "rollrook-mock/close-popover";
+
     private readonly plugin_id: string;
     private readonly plugin_version: string;
     private readonly app_version: string;
+    private readonly instance_id: string;
+    private readonly view: MockView;
+    private readonly list_views: MockView[];
+    private readonly map_setting_defaults: JsonObject;
     private readonly set_permissions: Set<string> | undefined;
     private readonly raven_delay_ms: number;
     private readonly map_conversations = new Map<string, RavenAnswer>();
-    private readonly set_timers = new Set<ReturnType<typeof setTimeout>>();
+    private readonly set_timeouts = new Set<ReturnType<typeof setTimeout>>();
+    private readonly set_intervals = new Set<ReturnType<typeof setInterval>>();
     private readonly toolbar: MockToolbar | undefined;
+    private readonly channel: BroadcastChannel | undefined;
+    private readonly list_tracks: JsonObject[];
+    private readonly on_window_message = (event: MessageEvent): void => this.receive_window_message(event);
+    private popover: HTMLElement | undefined = undefined;
+    private meter_timer: ReturnType<typeof setInterval> | undefined = undefined;
     private is_dark: boolean;
+    private is_high_contrast: boolean;
     private is_shown = true;
+    private is_audio_enabled = true;
+    private is_usage_refreshing = false;
+    private usage_read_at = new Date();
     private conversation_count = 0;
+    private reported_width: number | undefined = undefined;
 
     private constructor(options: MockHostOptions) {
         const manifest = Wire.is_record(options.manifest) ? options.manifest : {};
         this.plugin_id = typeof manifest["id"] === "string" ? manifest["id"] : "dev.plugin";
         this.plugin_version = typeof manifest["version"] === "string" ? manifest["version"] : "0.0.0";
         this.app_version = options.app_version ?? "0.7.0";
+        this.instance_id = `mock-${Math.random().toString(36).slice(2, 10)}`;
+        this.list_views = MockHost.read_views(manifest);
+        this.view = MockHost.pick_view(this.list_views, options.view_id);
+        this.map_setting_defaults = MockHost.read_setting_defaults(manifest);
         this.set_permissions = MockHost.granted_permissions(options);
         this.raven_delay_ms = options.raven_delay_ms ?? MockHost.RAVEN_DELAY_MS;
-        this.is_dark = options.is_dark ?? MockHost.stored_is_dark() ?? MockHost.prefers_dark();
-        this.toolbar = options.show_toolbar === false
-            ? undefined
-            : new MockToolbar({
+        this.is_dark = options.is_dark ?? MockHost.stored_flag(MockHost.THEME_KEY, "dark") ?? MockHost.prefers_dark();
+        this.is_high_contrast = options.is_high_contrast ?? MockHost.stored_flag(MockHost.CONTRAST_KEY, "on") ?? false;
+        this.list_tracks = this.sample_tracks();
+        this.channel = typeof BroadcastChannel === "function"
+            ? new BroadcastChannel(`${MockHost.STORAGE_PREFIX}/${this.plugin_id}`)
+            : undefined;
+        const is_top = typeof window === "undefined" || window.top === window;
+        this.toolbar = options.show_toolbar ?? is_top
+            ? new MockToolbar({
                 on_toggle_theme: () => this.toggle_theme(),
+                on_toggle_contrast: () => this.toggle_contrast(),
                 on_toggle_visibility: () => this.show(!this.is_shown),
-            });
+            })
+            : undefined;
     }
 
     /**
      * Install the mock host on the page, unless RollRook's own bridge is
      * there already.
      *
-     * @param options - the manifest, permissions and behaviour
+     * @param options - the manifest, the view, permissions and behaviour
      * @returns the mock host, or undefined inside RollRook
      */
     static install(options: MockHostOptions = {}): MockHost | undefined {
@@ -102,12 +162,30 @@ export class MockHost {
         return host;
     }
 
-    /** Remove the bridge, the theme, the toolbar and every pending timer. */
+    /** The view this page is, as the mock picked it from the manifest. */
+    get current_view(): MockView {
+        return this.view;
+    }
+
+    /** The width a footbar view last reported with `ui.width`, or undefined. */
+    get width(): number | undefined {
+        return this.reported_width;
+    }
+
+    /** Remove the bridge, the theme, the toolbar, the popover and every pending timer. */
     uninstall(): void {
-        for (const timer of this.set_timers) {
+        for (const timer of this.set_timeouts) {
             clearTimeout(timer);
         }
-        this.set_timers.clear();
+        for (const timer of this.set_intervals) {
+            clearInterval(timer);
+        }
+        this.set_timeouts.clear();
+        this.set_intervals.clear();
+        this.stop_meters();
+        this.close_popover();
+        this.channel?.close();
+        window.removeEventListener("message", this.on_window_message);
         this.toolbar?.remove();
         document.getElementById(MockHost.THEME_STYLE_ID)?.remove();
         Reflect.deleteProperty(globalThis, "webkit");
@@ -118,14 +196,22 @@ export class MockHost {
     toggle_theme(): void {
         this.is_dark = !this.is_dark;
         localStorage.setItem(MockHost.THEME_KEY, this.is_dark ? "dark" : "light");
-        this.publish_theme();
-        this.emit("theme", this.theme());
+        this.change_theme();
+        this.channel?.postMessage({ kind: "theme", isDark: this.is_dark, isHighContrast: this.is_high_contrast });
+    }
+
+    /** Switch the high-contrast theme on or off. */
+    toggle_contrast(): void {
+        this.is_high_contrast = !this.is_high_contrast;
+        localStorage.setItem(MockHost.CONTRAST_KEY, this.is_high_contrast ? "on" : "off");
+        this.change_theme();
+        this.channel?.postMessage({ kind: "theme", isDark: this.is_dark, isHighContrast: this.is_high_contrast });
     }
 
     /**
-     * Show or hide the plugin's tab, as RollRook does when the user switches tabs.
+     * Show or hide the view, as RollRook does when the user switches tabs.
      *
-     * @param is_shown - whether the tab is shown
+     * @param is_shown - whether the view is shown
      */
     show(is_shown: boolean): void {
         this.is_shown = is_shown;
@@ -180,6 +266,34 @@ export class MockHost {
                 return this.files_list(params);
             case "files.delete":
                 return this.files_delete(params);
+            case "settings.get":
+                return { values: this.setting_values() };
+            case "settings.set":
+                return this.settings_set(params);
+            case "ui.toast":
+                this.toolbar?.toast(MockHost.string_param(params, "text"));
+                return {};
+            case "ui.badge":
+                this.toolbar?.render_badge(typeof params["text"] === "string" ? params["text"] : undefined);
+                return {};
+            case "ui.caption":
+                this.toolbar?.toast(typeof params["text"] === "string" ? `Caption: ${params["text"]}` : "Caption cleared");
+                return {};
+            case "ui.width":
+                return this.ui_width(params);
+            case "ui.openView":
+                return this.open_view(params);
+            case "ui.popover":
+                return this.open_popover(params);
+            case "ui.closePopover":
+                this.request_close_popover();
+                return {};
+            case "ui.openSettings":
+                return this.open_settings(params);
+            case "system.openURL":
+                return this.open_url(params);
+            case "plugin.broadcast":
+                return this.broadcast(params);
             case "raven.ask":
                 return this.raven_ask(params);
             case "raven.answer":
@@ -191,22 +305,41 @@ export class MockHost {
             case "agents.list":
                 return { agents: MockSamples.LIST_AGENTS };
             case "usage.list":
-                return { accounts: MockSamples.accounts(new Date()) };
+                return this.usage_snapshot();
+            case "usage.refresh":
+                this.refresh_usage();
+                return {};
+            case "audio.status":
+                return { isEnabled: this.is_audio_enabled, isPermitted: true };
+            case "audio.enable":
+                return this.audio_enable(params);
+            case "audio.requestPermission":
+                return { isPermitted: true };
+            case "audio.list":
+                return { tracks: this.list_tracks };
+            case "audio.update":
+                return this.audio_update(params, false);
+            case "audio.reset":
+                return this.audio_update(params, true);
+            case "audio.meters":
+                return this.audio_meters(params);
+            case "video.togglePicture":
+                MockHost.number_param(params, "sessionId");
+                MockHost.number_param(params, "tabId");
+                this.toolbar?.toast("RollRook would show the tab's video in the sidebar");
+                return {};
             case "net.fetch":
                 return this.net_fetch(params);
-            case "ui.toast":
-                this.toolbar?.toast(MockHost.string_param(params, "text"));
-                return {};
-            case "ui.badge":
-                this.toolbar?.render_badge(typeof params["text"] === "string" ? params["text"] : undefined);
-                return {};
             default:
                 throw new Error(`unknown: no method ${method}`);
         }
     }
 
     private attach(): void {
-        const handler: BridgeHandler = { postMessage: (message: unknown) => this.handle(message) };
+        const handler: BridgeHandler & Record<string, unknown> = {
+            postMessage: (message: unknown) => this.handle(message),
+            [Bridge.MOCK_MARKER]: true,
+        };
         const webkit: unknown = Reflect.get(globalThis, "webkit");
         if (Wire.is_record(webkit) && Wire.is_record(webkit["messageHandlers"])) {
             webkit["messageHandlers"][Bridge.HANDLER_NAME] = handler;
@@ -216,10 +349,17 @@ export class MockHost {
         Reflect.set(globalThis, ContextApi.GLOBAL_NAME, this.context());
         this.publish_theme();
         this.toolbar?.attach();
+        if (this.channel !== undefined) {
+            this.channel.onmessage = (event: MessageEvent) => this.receive_channel_message(event.data);
+        }
+        window.addEventListener("message", this.on_window_message);
+        if (this.set_permissions === undefined || this.set_permissions.has("agents.read")) {
+            this.repeat(() => this.refresh_usage(), MockHost.USAGE_INTERVAL_MS);
+        }
     }
 
     private theme(): JsonObject {
-        return this.is_dark ? MockSamples.DARK_THEME : MockSamples.LIGHT_THEME;
+        return MockSamples.theme(this.is_dark, this.is_high_contrast);
     }
 
     private context(): JsonObject {
@@ -228,8 +368,16 @@ export class MockHost {
             pluginId: this.plugin_id,
             pluginVersion: this.plugin_version,
             appVersion: this.app_version,
+            viewId: this.view.id,
+            slot: this.view.slot,
+            instanceId: this.instance_id,
             theme: this.theme(),
         };
+    }
+
+    private change_theme(): void {
+        this.publish_theme();
+        this.emit("theme", this.theme());
     }
 
     private publish_theme(): void {
@@ -238,6 +386,7 @@ export class MockHost {
             ([key, variable]) => `${variable}: ${String(Reflect.get(theme.colors, key))};`,
         );
         list_declarations.push(`${ThemeApi.FONT_VARIABLE}: ${MockSamples.FONT};`);
+        list_declarations.push(`color-scheme: ${theme.is_dark ? "dark" : "light"};`);
         let style = document.getElementById(MockHost.THEME_STYLE_ID);
         if (style === null) {
             style = document.createElement("style");
@@ -251,20 +400,46 @@ export class MockHost {
         }
     }
 
+    private receive_channel_message(data: unknown): void {
+        if (!Wire.is_record(data)) {
+            return;
+        }
+        if (data["kind"] === "theme" && typeof data["isDark"] === "boolean" && typeof data["isHighContrast"] === "boolean") {
+            this.is_dark = data["isDark"];
+            this.is_high_contrast = data["isHighContrast"];
+            this.change_theme();
+        } else if (data["kind"] === "settings") {
+            this.emit("settings.changed", { values: this.setting_values() });
+        } else if (data["kind"] === "message" && Wire.is_json(data["payload"])) {
+            this.emit("message", data["payload"]);
+        }
+    }
+
+    private receive_window_message(event: MessageEvent): void {
+        if (event.origin === location.origin && event.data === MockHost.CLOSE_POPOVER_MESSAGE) {
+            this.close_popover();
+        }
+    }
+
     private check_permission(method: string, params: Record<string, unknown>): void {
         if (this.set_permissions === undefined) {
             return;
         }
-        if (method.startsWith("raven.") && !this.set_permissions.has("raven")) {
-            throw new Error("permission: the plugin does not have the raven permission");
-        }
-        if ((method === "agents.list" || method === "usage.list") && !this.set_permissions.has("agents.read")) {
-            throw new Error("permission: the plugin does not have the agents.read permission");
+        const map_needed: Record<string, string> = {
+            raven: "raven",
+            agents: "agents.read",
+            usage: "agents.read",
+            audio: "audio",
+            video: "video",
+        };
+        const needed = map_needed[method.split(".")[0] ?? ""];
+        if (needed !== undefined && !this.set_permissions.has(needed)) {
+            throw new Error(`permission: ${method} needs the ${needed} permission`);
         }
         if (method === "net.fetch") {
             const host = MockHost.url_of(params).hostname;
             if (!this.may_fetch(host)) {
-                throw new Error(`permission: the plugin does not have net:${host}`);
+                throw new Error(`permission: net.fetch to ${host} needs the net:${host} permission`);
             }
         }
     }
@@ -293,12 +468,13 @@ export class MockHost {
         return `${MockHost.STORAGE_PREFIX}/${this.plugin_id}/files/${path}`;
     }
 
+    private settings_key(): string {
+        return `${MockHost.STORAGE_PREFIX}/${this.plugin_id}/settings`;
+    }
+
     private storage_get(params: Record<string, unknown>): JsonValue {
         const stored = localStorage.getItem(this.storage_key(MockHost.storage_key_param(params)));
-        if (stored === null) {
-            return null;
-        }
-        const value: unknown = JSON.parse(stored);
+        const value: unknown = stored === null ? null : JSON.parse(stored);
         return { value: Wire.is_json(value) ? value : null };
     }
 
@@ -331,14 +507,14 @@ export class MockHost {
         const prefix = this.storage_key("");
         return MockHost.local_keys().filter((key: string) => key.startsWith(prefix)).map(
             (key: string) => key.slice(prefix.length),
-        );
+        ).sort();
     }
 
     private files_read(params: Record<string, unknown>): JsonValue {
         const path = MockHost.path_param(params, false);
         const text = localStorage.getItem(this.files_key(path));
         if (text === null) {
-            throw new Error(`failed: no file at ${path}`);
+            throw new Error(`failed: no file ${path}`);
         }
         return { text };
     }
@@ -346,7 +522,7 @@ export class MockHost {
     private files_write(params: Record<string, unknown>): JsonValue {
         const path = MockHost.path_param(params, false);
         if (this.list_paths_under(path).length > 0) {
-            throw new Error(`failed: ${path} is a folder`);
+            throw new Error(`failed: ${path} cannot be written: it is a folder`);
         }
         localStorage.setItem(this.files_key(path), MockHost.string_param(params, "text"));
         return {};
@@ -354,12 +530,9 @@ export class MockHost {
 
     private files_list(params: Record<string, unknown>): JsonValue {
         const path = MockHost.path_param(params, true);
-        if (path !== "" && localStorage.getItem(this.files_key(path)) !== null) {
-            throw new Error(`invalid: ${path} is a file`);
-        }
         const list_paths = this.list_paths_under(path);
         if (path !== "" && list_paths.length === 0) {
-            throw new Error(`failed: no folder at ${path}`);
+            throw new Error(`failed: no folder ${path}`);
         }
         const prefix = path === "" ? "" : `${path}/`;
         const map_entries = new Map<string, JsonObject>();
@@ -393,7 +566,7 @@ export class MockHost {
             ? this.list_paths_under(path)
             : [path];
         if (list_paths.length === 0) {
-            throw new Error(`failed: nothing at ${path}`);
+            throw new Error(`failed: ${path} cannot be deleted`);
         }
         for (const file_path of list_paths) {
             localStorage.removeItem(this.files_key(file_path));
@@ -409,6 +582,127 @@ export class MockHost {
         );
     }
 
+    private stored_settings(): JsonObject {
+        const stored = localStorage.getItem(this.settings_key());
+        const value: unknown = stored === null ? {} : JSON.parse(stored);
+        return Wire.is_record(value) && Wire.is_json(value) && !Array.isArray(value) ? { ...value } : {};
+    }
+
+    private setting_values(): JsonObject {
+        return {
+            ...this.map_setting_defaults,
+            ...this.stored_settings(),
+        };
+    }
+
+    private settings_set(params: Record<string, unknown>): JsonValue {
+        const key = MockHost.string_param(params, "key");
+        const value = params["value"];
+        if (!(key in this.map_setting_defaults)) {
+            throw new Error(`invalid: the manifest declares no setting ${key}`);
+        }
+        if (value === undefined || !Wire.is_json(value)) {
+            throw new Error(`invalid: the setting ${key} takes JSON`);
+        }
+        const map_stored = this.stored_settings();
+        map_stored[key] = value;
+        localStorage.setItem(this.settings_key(), JSON.stringify(map_stored));
+        this.emit("settings.changed", { values: this.setting_values() });
+        this.channel?.postMessage({ kind: "settings" });
+        return {};
+    }
+
+    private ui_width(params: Record<string, unknown>): JsonValue {
+        const width = MockHost.number_param(params, "width");
+        if (width <= 0) {
+            throw new Error("invalid: a width is a positive number of points");
+        }
+        this.reported_width = width;
+        return {};
+    }
+
+    private open_view(params: Record<string, unknown>): JsonValue {
+        const view = this.view_param(params);
+        if (view.slot !== "dock" && view.slot !== "sidebar") {
+            throw new Error(`invalid: ${view.id} is not a dock or sidebar view`);
+        }
+        this.toolbar?.toast(`RollRook would show the view ${view.id}`);
+        return {};
+    }
+
+    private open_popover(params: Record<string, unknown>): JsonValue {
+        const view = this.view_param(params);
+        if (view.slot !== "popover") {
+            throw new Error(`invalid: ${view.id} is not a popover view`);
+        }
+        this.close_popover();
+        const url = new URL(view.entry, location.href);
+        url.searchParams.set(MockHost.VIEW_PARAMETER, view.id);
+        this.popover = MockToolbar.popover({
+            url: url.href,
+            width: view.width ?? MockToolbar.POPOVER_DEFAULT_SIZE,
+            height: view.height ?? MockToolbar.POPOVER_DEFAULT_SIZE,
+            on_dismiss: () => this.close_popover(),
+        });
+        return {};
+    }
+
+    private request_close_popover(): void {
+        if (this.popover !== undefined) {
+            this.close_popover();
+        } else if (window.parent !== window) {
+            window.parent.postMessage(MockHost.CLOSE_POPOVER_MESSAGE, location.origin);
+        }
+    }
+
+    private close_popover(): void {
+        const popover = this.popover;
+        this.popover = undefined;
+        if (popover !== undefined) {
+            MockToolbar.dismiss_popover(popover);
+        }
+    }
+
+    private open_settings(params: Record<string, unknown>): JsonValue {
+        const pane = params["pane"];
+        if (pane !== "plugin" && pane !== "codeAgents") {
+            throw new Error("invalid: pane is plugin or codeAgents");
+        }
+        this.toolbar?.toast(pane === "plugin" ? "RollRook would open this plugin's settings" : "RollRook would open the code agent accounts");
+        return {};
+    }
+
+    private open_url(params: Record<string, unknown>): JsonValue {
+        const text = MockHost.string_param(params, "url");
+        let url: URL;
+        try {
+            url = new URL(text);
+        } catch (err: unknown) {
+            throw new Error(`invalid: ${text} is not a URL`, { cause: err });
+        }
+        if (url.protocol !== "https:" && url.protocol !== "http:") {
+            throw new Error(`invalid: ${text} is not http or https`);
+        }
+        window.open(url.href, "_blank", "noopener");
+        return {};
+    }
+
+    private broadcast(params: Record<string, unknown>): JsonValue {
+        const message = params["message"];
+        if (message === undefined || !Wire.is_json(message)) {
+            throw new Error("invalid: message must be JSON");
+        }
+        this.channel?.postMessage({
+            kind: "message",
+            payload: {
+                fromViewId: this.view.id,
+                fromInstanceId: this.instance_id,
+                message,
+            },
+        });
+        return {};
+    }
+
     private raven_ask(params: Record<string, unknown>): JsonValue {
         const prompt = MockHost.string_param(params, "prompt");
         if (prompt.trim() === "") {
@@ -422,12 +716,12 @@ export class MockHost {
             conversation_id = MockHost.string_param(params, "conversationId");
             this.conversation(params);
         }
-        const previous = this.map_conversations.get(conversation_id)?.answer;
+        const previous = this.map_conversations.get(conversation_id)?.answer ?? "";
         this.map_conversations.set(conversation_id, {
             is_running: true,
             answer: previous,
         });
-        this.schedule(() => this.stream_answer(conversation_id, MockSamples.answer(prompt), 1), this.raven_delay_ms);
+        this.later(() => this.stream_answer(conversation_id, MockSamples.answer(prompt), 1), this.raven_delay_ms);
         this.emit_turn(conversation_id);
         return { conversationId: conversation_id };
     }
@@ -442,7 +736,7 @@ export class MockHost {
         });
         this.emit_turn(conversation_id);
         if (!is_last) {
-            this.schedule(
+            this.later(
                 () => this.stream_answer(conversation_id, answer, chunk_index + 1),
                 MockHost.RAVEN_CHUNK_INTERVAL_MS,
             );
@@ -455,7 +749,7 @@ export class MockHost {
             this.emit("raven.turn", {
                 conversationId: conversation_id,
                 isRunning: state.is_running,
-                answer: state.answer ?? null,
+                answer: state.answer,
             });
         }
     }
@@ -464,7 +758,7 @@ export class MockHost {
         const state = this.conversation(params);
         return {
             isRunning: state.is_running,
-            answer: state.answer ?? null,
+            answer: state.answer,
         };
     }
 
@@ -475,6 +769,116 @@ export class MockHost {
             throw new Error(`invalid: ${conversation_id} is not a conversation this plugin started`);
         }
         return state;
+    }
+
+    private usage_snapshot(): JsonObject {
+        return {
+            accounts: MockSamples.accounts(this.usage_read_at),
+            isRefreshing: this.is_usage_refreshing,
+            nextRefreshAt: this.is_usage_refreshing
+                ? null
+                : new Date(this.usage_read_at.getTime() + MockHost.USAGE_INTERVAL_MS).toISOString(),
+        };
+    }
+
+    private refresh_usage(): void {
+        if (this.is_usage_refreshing) {
+            return;
+        }
+        this.is_usage_refreshing = true;
+        this.emit("usage.changed", this.usage_snapshot());
+        this.later(() => {
+            this.is_usage_refreshing = false;
+            this.usage_read_at = new Date();
+            this.emit("usage.changed", this.usage_snapshot());
+        }, MockHost.USAGE_READ_MS);
+    }
+
+    private sample_tracks(): JsonObject[] {
+        const assets = new AssetsApi();
+        const track = (target: JsonObject, name: string, icon_url: string, is_playing: boolean): JsonObject => ({
+            target,
+            name,
+            iconURL: icon_url,
+            isPlaying: is_playing,
+            isCapturing: false,
+            settings: { ...MockSamples.DEFAULT_AUDIO_SETTINGS },
+        });
+        return [
+            track({ kind: "app", bundleId: "com.apple.Music" }, "Music", assets.app_icon("com.apple.Music"), true),
+            track({ kind: "tab", sessionId: 1, tabId: 42 }, "Lo-fi beats to focus to", assets.app_icon("com.google.Chrome"), true),
+            track({ kind: "app", bundleId: "com.tinyspeck.slackmacgap" }, "Slack", assets.app_icon("com.tinyspeck.slackmacgap"), false),
+        ];
+    }
+
+    private audio_enable(params: Record<string, unknown>): JsonValue {
+        if (typeof params["isEnabled"] !== "boolean") {
+            throw new Error("invalid: isEnabled must be a boolean");
+        }
+        this.is_audio_enabled = params["isEnabled"];
+        if (!this.is_audio_enabled) {
+            this.stop_meters();
+        }
+        return {};
+    }
+
+    private audio_update(params: Record<string, unknown>, is_reset: boolean): JsonValue {
+        const key = MockHost.target_key(params["target"]);
+        const track = this.list_tracks.find((candidate: JsonObject) => MockHost.target_key(candidate["target"]) === key);
+        if (track === undefined) {
+            throw new Error(`failed: no track ${key}`);
+        }
+        const current = Wire.is_record(track["settings"]) ? track["settings"] : {};
+        const changes = is_reset ? MockSamples.DEFAULT_AUDIO_SETTINGS : params["settings"];
+        if (!Wire.is_record(changes)) {
+            throw new Error("invalid: settings must be an object");
+        }
+        const merged: JsonObject = {};
+        for (const [name, default_value] of Object.entries(MockSamples.DEFAULT_AUDIO_SETTINGS)) {
+            const value = name in changes ? changes[name] : current[name];
+            merged[name] = MockHost.clamp_audio_setting(name, value, default_value);
+        }
+        track["settings"] = merged;
+        this.emit("audio.tracks", { tracks: this.list_tracks });
+        return {};
+    }
+
+    private audio_meters(params: Record<string, unknown>): JsonValue {
+        if (typeof params["isOn"] !== "boolean") {
+            throw new Error("invalid: isOn must be a boolean");
+        }
+        this.stop_meters();
+        if (params["isOn"]) {
+            const started_at = performance.now();
+            this.meter_timer = setInterval(() => this.send_levels(performance.now() - started_at), MockHost.METER_INTERVAL_MS);
+        }
+        return {};
+    }
+
+    private send_levels(elapsed_ms: number): void {
+        if (!this.is_shown || !this.is_audio_enabled) {
+            return;
+        }
+        const list_levels: JsonObject[] = this.list_tracks.map((track: JsonObject, index: number) => {
+            const settings = Wire.is_record(track["settings"]) ? track["settings"] : {};
+            const is_silent = track["isPlaying"] !== true || settings["isMuted"] === true;
+            const volume = typeof settings["volume"] === "number" ? settings["volume"] : 1;
+            const phase = elapsed_ms / 1000 + index * 1.7;
+            const level = (offset: number): number => is_silent
+                ? 0
+                : Math.min(1, volume * (0.35 + 0.25 * Math.sin(phase * 2.3 + offset) + 0.2 * Math.abs(Math.sin(phase * 7.1 + offset))));
+            return {
+                key: MockHost.target_key(track["target"]),
+                left: level(0),
+                right: level(0.9),
+            };
+        });
+        this.emit("audio.levels", { levels: list_levels });
+    }
+
+    private stop_meters(): void {
+        clearInterval(this.meter_timer);
+        this.meter_timer = undefined;
     }
 
     private async net_fetch(params: Record<string, unknown>): Promise<JsonValue> {
@@ -502,7 +906,7 @@ export class MockHost {
         }
         const map_reply_headers: JsonObject = {};
         response.headers.forEach((value: string, name: string) => {
-            map_reply_headers[name] = value;
+            map_reply_headers[name.toLowerCase()] = value;
         });
         return {
             status: response.status,
@@ -511,12 +915,143 @@ export class MockHost {
         };
     }
 
-    private schedule(action: () => void, delay_ms: number): void {
+    private view_param(params: Record<string, unknown>): MockView {
+        const view_id = MockHost.string_param(params, "viewId");
+        const view = this.list_views.find((candidate: MockView) => candidate.id === view_id);
+        if (view === undefined) {
+            throw new Error(`invalid: the manifest has no view ${view_id}`);
+        }
+        return view;
+    }
+
+    private later(action: () => void, delay_ms: number): void {
         const timer = setTimeout(() => {
-            this.set_timers.delete(timer);
+            this.set_timeouts.delete(timer);
             action();
         }, delay_ms);
-        this.set_timers.add(timer);
+        this.set_timeouts.add(timer);
+    }
+
+    private repeat(action: () => void, interval_ms: number): void {
+        this.set_intervals.add(setInterval(action, interval_ms));
+    }
+
+    private static read_views(manifest: Record<string, unknown>): MockView[] {
+        const list_views: MockView[] = [];
+        const views = manifest["views"];
+        if (Array.isArray(views)) {
+            for (const raw of views) {
+                if (!Wire.is_record(raw) || typeof raw["id"] !== "string" || typeof raw["entry"] !== "string") {
+                    continue;
+                }
+                const slot = Wire.LIST_SLOTS.find((candidate: ViewSlot) => candidate === raw["slot"]) ?? "dock";
+                list_views.push({
+                    id: raw["id"],
+                    slot,
+                    entry: raw["entry"],
+                    width: typeof raw["width"] === "number" ? raw["width"] : undefined,
+                    height: typeof raw["height"] === "number" ? raw["height"] : undefined,
+                });
+            }
+        } else if (typeof manifest["main"] === "string") {
+            list_views.push({
+                id: "main",
+                slot: "dock",
+                entry: manifest["main"],
+                width: undefined,
+                height: undefined,
+            });
+        }
+        return list_views;
+    }
+
+    private static pick_view(list_views: MockView[], view_id: string | undefined): MockView {
+        const query_id = typeof location === "undefined"
+            ? null
+            : new URLSearchParams(location.search).get(MockHost.VIEW_PARAMETER);
+        const wanted_id = view_id ?? query_id;
+        const page = typeof location === "undefined" ? "" : location.pathname.split("/").at(-1) ?? "";
+        const page_name = page === "" ? "index.html" : page;
+        return list_views.find((view: MockView) => view.id === wanted_id)
+            ?? list_views.find((view: MockView) => view.entry.split("/").at(-1) === page_name && view.slot !== "popover")
+            ?? list_views.find((view: MockView) => view.entry.split("/").at(-1) === page_name)
+            ?? list_views.find((view: MockView) => view.slot !== "popover")
+            ?? {
+                id: "main",
+                slot: "dock",
+                entry: "index.html",
+                width: undefined,
+                height: undefined,
+            };
+    }
+
+    private static read_setting_defaults(manifest: Record<string, unknown>): JsonObject {
+        const map_defaults: JsonObject = {};
+        const settings = manifest["settings"];
+        if (!Array.isArray(settings)) {
+            return map_defaults;
+        }
+        for (const raw of settings) {
+            if (!Wire.is_record(raw) || typeof raw["key"] !== "string") {
+                continue;
+            }
+            const value = raw["default"];
+            map_defaults[raw["key"]] = value !== undefined && Wire.is_json(value) ? value : MockHost.fallback_setting(raw);
+        }
+        return map_defaults;
+    }
+
+    private static fallback_setting(raw: Record<string, unknown>): JsonValue {
+        switch (raw["type"]) {
+            case "string":
+                return "";
+            case "number":
+                return typeof raw["min"] === "number" ? raw["min"] : 0;
+            case "boolean":
+                return false;
+            case "enum": {
+                const options = raw["options"];
+                const first: unknown = Array.isArray(options) ? options[0] : undefined;
+                return Wire.is_record(first) && typeof first["value"] === "string" ? first["value"] : null;
+            }
+            default:
+                return null;
+        }
+    }
+
+    private static clamp_audio_setting(name: string, value: unknown, default_value: JsonValue): JsonValue {
+        const map_ranges: Record<string, [number, number]> = {
+            volume: [0, 2],
+            pan: [-1, 1],
+            width: [0, 2],
+            reverbMix: [0, 1],
+        };
+        const range = map_ranges[name];
+        if (range !== undefined) {
+            return typeof value === "number" ? Math.min(range[1], Math.max(range[0], value)) : default_value;
+        }
+        if (name === "equalizerGains") {
+            return Array.isArray(value) && value.length === 10
+                ? value.map((gain: unknown) => typeof gain === "number" ? Math.min(12, Math.max(-12, gain)) : 0)
+                : default_value;
+        }
+        if (name === "reverbRoom") {
+            return Wire.LIST_REVERB_ROOMS.find((room: string) => room === value) ?? default_value;
+        }
+        return typeof value === typeof default_value && Wire.is_json(value) ? value : default_value;
+    }
+
+    private static target_key(raw: unknown): string {
+        if (!Wire.is_record(raw)) {
+            throw new Error("invalid: target must be an object");
+        }
+        if (raw["kind"] === "app" && typeof raw["bundleId"] === "string") {
+            return `app:${raw["bundleId"]}`;
+        }
+        if (raw["kind"] === "tab" && typeof raw["sessionId"] === "number" && typeof raw["tabId"] === "number") {
+            return `tab:${raw["sessionId"]}:${raw["tabId"]}`;
+        }
+        throw new Error("invalid: target is { kind: app, bundleId } or { kind: tab, sessionId, tabId }");
     }
 
     private static granted_permissions(options: MockHostOptions): Set<string> | undefined {
@@ -534,9 +1069,9 @@ export class MockHost {
         return new Set([...MockHost.LIST_DEFAULT_PERMISSIONS, ...list_permissions]);
     }
 
-    private static stored_is_dark(): boolean | undefined {
-        const stored = localStorage.getItem(MockHost.THEME_KEY);
-        return stored === null ? undefined : stored === "dark";
+    private static stored_flag(key: string, on_value: string): boolean | undefined {
+        const stored = localStorage.getItem(key);
+        return stored === null ? undefined : stored === on_value;
     }
 
     private static prefers_dark(): boolean {
@@ -562,6 +1097,14 @@ export class MockHost {
         return value;
     }
 
+    private static number_param(params: Record<string, unknown>, name: string): number {
+        const value = params[name];
+        if (typeof value !== "number" || !Number.isFinite(value)) {
+            throw new Error(`invalid: ${name} must be a number`);
+        }
+        return value;
+    }
+
     private static storage_key_param(params: Record<string, unknown>): string {
         const key = MockHost.string_param(params, "key");
         if (key.length > StorageApi.KEY_MAX_LENGTH) {
@@ -571,7 +1114,8 @@ export class MockHost {
     }
 
     private static path_param(params: Record<string, unknown>, may_be_root: boolean): string {
-        const path = MockHost.string_param(params, "path");
+        const raw = params["path"];
+        const path = raw === undefined && may_be_root ? "" : MockHost.string_param(params, "path");
         if (path.startsWith("/") || path.startsWith("~") || path.includes("\\")) {
             throw new Error(`invalid: ${path} is not a relative path`);
         }
@@ -594,7 +1138,7 @@ export class MockHost {
             throw new Error(`invalid: ${text} is not a URL`, { cause: err });
         }
         if (url.protocol !== "https:") {
-            throw new Error(`invalid: ${text} is not https`);
+            throw new Error("invalid: net.fetch takes an https URL");
         }
         return url;
     }

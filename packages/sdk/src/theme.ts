@@ -3,21 +3,25 @@ import type { Events, Unsubscribe } from "./events.js";
 import type { Theme, ThemeColors } from "./types.js";
 
 /**
- * RollRook's theme as CSS. RollRook sets the `--rr-*` variables on `:root`
- * before the page loads; `follow` keeps them, and `color-scheme`, current as
- * the user switches between light and dark.
+ * RollRook's theme as CSS. RollRook sets the `--rr-*` variables and
+ * `color-scheme` on `:root` and rewrites them as the theme changes; `follow`
+ * adds `data-rr-scheme` and `data-rr-high-contrast` on `<html>` for styles
+ * that differ by theme, and keeps them current.
  */
 export class ThemeApi {
     /** The CSS variable each theme color is published as. */
     static readonly map_variables: Record<keyof ThemeColors, string> = {
         background: "--rr-background",
         surface: "--rr-surface",
+        sidebar: "--rr-sidebar",
         text: "--rr-text",
         secondary_text: "--rr-secondary-text",
         tertiary_text: "--rr-tertiary-text",
         separator: "--rr-separator",
         accent: "--rr-accent",
+        on_accent: "--rr-on-accent",
         caution: "--rr-caution",
+        segment: "--rr-segment",
     };
 
     /** The CSS variable holding the system font. */
@@ -25,6 +29,9 @@ export class ThemeApi {
 
     /** The attribute on `<html>` that reads `light` or `dark`. */
     static readonly SCHEME_ATTRIBUTE = "data-rr-scheme";
+
+    /** The attribute on `<html>` present while the theme is high-contrast. */
+    static readonly HIGH_CONTRAST_ATTRIBUTE = "data-rr-high-contrast";
 
     private readonly context: ContextApi;
     private readonly events: Events;
@@ -47,7 +54,7 @@ export class ThemeApi {
 
     /**
      * Render the page in the given theme: sets the `--rr-*` variables,
-     * `color-scheme` and `data-rr-scheme` on `<html>`.
+     * `color-scheme`, `data-rr-scheme` and `data-rr-high-contrast` on `<html>`.
      *
      * @param theme - the theme to apply
      */
@@ -59,21 +66,32 @@ export class ThemeApi {
                 root.style.setProperty(variable, color);
             }
         }
-        const scheme = theme.is_dark ? "dark" : "light";
-        root.style.setProperty("color-scheme", scheme);
-        root.setAttribute(ThemeApi.SCHEME_ATTRIBUTE, scheme);
+        root.style.setProperty("color-scheme", theme.is_dark ? "dark" : "light");
+        this.mark(theme);
     }
 
     /**
-     * Apply the current theme and every change after it.
+     * Set `data-rr-scheme` and `data-rr-high-contrast` on `<html>` for the theme.
+     *
+     * @param theme - the theme the page is in
+     */
+    mark(theme: Theme): void {
+        const root = document.documentElement;
+        root.setAttribute(ThemeApi.SCHEME_ATTRIBUTE, theme.is_dark ? "dark" : "light");
+        root.toggleAttribute(ThemeApi.HIGH_CONTRAST_ATTRIBUTE, theme.is_high_contrast);
+    }
+
+    /**
+     * Mark `<html>` with the current theme and every change after it; the
+     * variables themselves RollRook keeps current.
      *
      * @returns a function that stops following
      */
     follow(): Unsubscribe {
         const theme = this.current();
         if (theme !== undefined) {
-            this.apply(theme);
+            this.mark(theme);
         }
-        return this.events.on("theme", (changed: Theme) => this.apply(changed));
+        return this.events.on("theme", (changed: Theme) => this.mark(changed));
     }
 }

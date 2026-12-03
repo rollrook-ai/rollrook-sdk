@@ -1,7 +1,14 @@
 import { Bridge } from "./bridge.js";
+import type { SettingsPane } from "./types.js";
 
-/** RollRook's own surfaces around the plugin's tab. */
+/** RollRook's own surfaces around the plugin's views. */
 export class UiApi {
+    /** Each settings pane's wire name, by the SDK's name. */
+    static readonly map_pane_names: Record<SettingsPane, string> = {
+        plugin: "plugin",
+        code_agents: "codeAgents",
+    };
+
     /**
      * Show a short message in RollRook.
      *
@@ -12,11 +19,61 @@ export class UiApi {
     }
 
     /**
-     * Show a badge on the plugin's tab.
+     * Show a badge on the view's dock tab or strip button.
      *
-     * @param text - the badge, or undefined to clear it
+     * @param text - the badge; `""` shows a dot, undefined clears it
      */
     async badge(text: string | undefined): Promise<void> {
         await Bridge.call("ui.badge", { text: text ?? null });
+    }
+
+    /**
+     * Show a line under a sidebar view's strip button.
+     *
+     * @param text - the line, or undefined to clear it
+     */
+    async caption(text: string | undefined): Promise<void> {
+        await Bridge.call("ui.caption", { text: text ?? null });
+    }
+
+    /**
+     * Set a footbar view's width.
+     *
+     * @param width - the width in points
+     */
+    async width(width: number): Promise<void> {
+        await Bridge.call("ui.width", { width });
+    }
+
+    /**
+     * Show one of the plugin's dock or sidebar views.
+     *
+     * @param view_id - the view's id in the manifest
+     */
+    async open_view(view_id: string): Promise<void> {
+        await Bridge.call("ui.openView", { viewId: view_id });
+    }
+
+    /**
+     * Open one of the plugin's popover views, anchored to this view.
+     *
+     * @param view_id - the popover's id in the manifest
+     */
+    async popover(view_id: string): Promise<void> {
+        await Bridge.call("ui.popover", { viewId: view_id });
+    }
+
+    /** Close the popover this view opened, or this view if it is the popover. */
+    async close_popover(): Promise<void> {
+        await Bridge.call("ui.closePopover");
+    }
+
+    /**
+     * Open RollRook's Settings.
+     *
+     * @param pane - the plugin's own settings, or the code agent accounts
+     */
+    async open_settings(pane: SettingsPane): Promise<void> {
+        await Bridge.call("ui.openSettings", { pane: UiApi.map_pane_names[pane] });
     }
 }

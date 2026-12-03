@@ -1,12 +1,24 @@
 /** What the mock toolbar's buttons do. */
 export interface MockToolbarActions {
     on_toggle_theme: () => void;
+    on_toggle_contrast: () => void;
     on_toggle_visibility: () => void;
 }
 
+/** A popover the mock opens as an overlay. */
+export interface MockPopoverOptions {
+    /** The popover view's page. */
+    url: string;
+    width: number;
+    height: number;
+    /** Called when the user clicks outside the popover or presses Escape. */
+    on_dismiss: () => void;
+}
+
 /**
- * The mock host's floating controls: a theme switch, a tab visibility switch,
- * the badge the plugin set, and the toasts it shows. They live in a shadow
+ * The mock host's floating controls: theme and high-contrast switches, a
+ * visibility switch, the badge the plugin set, the toasts it shows, and the
+ * popovers it opens. They live in a shadow
  * root so the plugin's styles and theirs never meet.
  */
 export class MockToolbar {
@@ -18,6 +30,41 @@ export class MockToolbar {
 
     /** How long a toast takes to fade in or out. */
     static readonly TOAST_FADE_MS = 220;
+
+    /** A popover's size when its view names none. */
+    static readonly POPOVER_DEFAULT_SIZE = 320;
+
+    /** How long a popover takes to appear or go. */
+    static readonly POPOVER_FADE_MS = 160;
+
+    /** The tag of the element hosting a popover's shadow root. */
+    static readonly POPOVER_TAG_NAME = "rollrook-mock-popover";
+
+    private static readonly POPOVER_STYLE = `
+:host { all: initial; }
+.backdrop {
+    position: fixed;
+    inset: 0;
+    z-index: 2147483646;
+}
+.panel {
+    position: fixed;
+    top: 34px;
+    right: 12px;
+    z-index: 2147483647;
+    overflow: hidden;
+    border-radius: 12px;
+    background: var(--rr-surface, #fff);
+    border: 0.5px solid var(--rr-separator, rgba(0, 0, 0, 0.1));
+    box-shadow: 0 12px 40px rgba(0, 0, 0, 0.22), 0 2px 6px rgba(0, 0, 0, 0.1);
+    opacity: 0;
+    transform: translateY(-4px) scale(0.97);
+    transform-origin: top right;
+    transition: opacity ${MockToolbar.POPOVER_FADE_MS}ms ease, transform ${MockToolbar.POPOVER_FADE_MS}ms ease;
+}
+.panel.shown { opacity: 1; transform: none; }
+iframe { display: block; border: 0; width: 100%; height: 100%; background: transparent; }
+`;
 
     private static readonly STYLE = `
 :host { all: initial; }
@@ -61,11 +108,12 @@ svg { width: 15px; height: 15px; }
     margin-left: 2px;
     border-radius: 999px;
     background: var(--rr-accent, #1d1d1f);
-    color: var(--rr-surface, #fff);
+    color: var(--rr-on-accent, #fff);
     text-align: center;
     transition: opacity 160ms ease, transform 160ms ease;
 }
 .badge[hidden] { display: none; }
+.badge.dot { min-width: 0; width: 7px; height: 7px; padding: 0; margin: 0 6px; }
 .toasts {
     position: fixed;
     left: 0;
@@ -95,6 +143,8 @@ svg { width: 15px; height: 15px; }
 
     private static readonly ICON_THEME = `<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" aria-hidden="true"><circle cx="8" cy="8" r="5.6"/><path d="M8 2.4a5.6 5.6 0 0 1 0 11.2z" fill="currentColor"/></svg>`;
 
+    private static readonly ICON_CONTRAST = `<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" aria-hidden="true"><rect x="2.4" y="2.4" width="11.2" height="11.2" rx="2.6"/><path d="M8 2.4h3a2.6 2.6 0 0 1 2.6 2.6v6a2.6 2.6 0 0 1-2.6 2.6H8z" fill="currentColor"/></svg>`;
+
     private static readonly ICON_SHOWN = `<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" aria-hidden="true"><path d="M1.6 8s2.4-4.6 6.4-4.6S14.4 8 14.4 8s-2.4 4.6-6.4 4.6S1.6 8 1.6 8z"/><circle cx="8" cy="8" r="1.9"/></svg>`;
 
     private static readonly ICON_HIDDEN = `<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" aria-hidden="true"><path d="M1.6 8s2.4-4.6 6.4-4.6S14.4 8 14.4 8s-2.4 4.6-6.4 4.6S1.6 8 1.6 8z"/><path d="M2.6 13.4 13.4 2.6"/></svg>`;
@@ -119,12 +169,14 @@ svg { width: 15px; height: 15px; }
         toolbar.setAttribute("role", "toolbar");
         const theme_button = MockToolbar.button("Switch light and dark", MockToolbar.ICON_THEME);
         theme_button.addEventListener("click", () => this.actions.on_toggle_theme());
+        const contrast_button = MockToolbar.button("Switch high contrast", MockToolbar.ICON_CONTRAST);
+        contrast_button.addEventListener("click", () => this.actions.on_toggle_contrast());
         this.visibility_button = MockToolbar.button("Hide the tab", MockToolbar.ICON_SHOWN);
         this.visibility_button.addEventListener("click", () => this.actions.on_toggle_visibility());
         this.badge_element = document.createElement("span");
         this.badge_element.className = "badge";
         this.badge_element.hidden = true;
-        toolbar.append(theme_button, this.visibility_button, this.badge_element);
+        toolbar.append(theme_button, contrast_button, this.visibility_button, this.badge_element);
         this.toasts_element = document.createElement("div");
         this.toasts_element.className = "toasts";
         this.toasts_element.setAttribute("aria-live", "polite");
@@ -142,11 +194,59 @@ svg { width: 15px; height: 15px; }
     }
 
     /**
-     * @param text - the badge, or undefined to hide it
+     * @param text - the badge; `""` shows a dot, undefined hides it
      */
     render_badge(text: string | undefined): void {
         this.badge_element.textContent = text ?? "";
-        this.badge_element.hidden = text === undefined || text === "";
+        this.badge_element.hidden = text === undefined;
+        this.badge_element.classList.toggle("dot", text === "");
+    }
+
+    /**
+     * Open a popover view's page in a panel over this page.
+     *
+     * @param options - the page, its size and what dismissing it does
+     * @returns the element holding the popover, for `dismiss_popover`
+     */
+    static popover(options: MockPopoverOptions): HTMLElement {
+        const host_element = document.createElement(MockToolbar.POPOVER_TAG_NAME);
+        const shadow = host_element.attachShadow({ mode: "open" });
+        const style = document.createElement("style");
+        style.textContent = MockToolbar.POPOVER_STYLE;
+        const backdrop = document.createElement("div");
+        backdrop.className = "backdrop";
+        backdrop.addEventListener("click", () => options.on_dismiss());
+        const panel = document.createElement("div");
+        panel.className = "panel";
+        panel.style.width = `${options.width}px`;
+        panel.style.height = `${options.height}px`;
+        const frame = document.createElement("iframe");
+        frame.src = options.url;
+        frame.title = "Popover";
+        panel.append(frame);
+        shadow.append(style, backdrop, panel);
+        const on_key = (event: KeyboardEvent): void => {
+            if (event.key === "Escape") {
+                options.on_dismiss();
+            }
+        };
+        document.addEventListener("keydown", on_key);
+        host_element.addEventListener("rollrook-mock-dismiss", () => document.removeEventListener("keydown", on_key));
+        document.documentElement.append(host_element);
+        requestAnimationFrame(() => panel.classList.add("shown"));
+        return host_element;
+    }
+
+    /**
+     * Fade a popover out and remove it; it takes no clicks while it fades.
+     *
+     * @param host_element - what `popover` returned
+     */
+    static dismiss_popover(host_element: HTMLElement): void {
+        host_element.dispatchEvent(new Event("rollrook-mock-dismiss"));
+        host_element.style.pointerEvents = "none";
+        host_element.shadowRoot?.querySelector(".panel")?.classList.remove("shown");
+        setTimeout(() => host_element.remove(), MockToolbar.POPOVER_FADE_MS);
     }
 
     /**

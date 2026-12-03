@@ -21,6 +21,9 @@ export class Bridge {
     /** The name of RollRook's script message handler. */
     static readonly HANDLER_NAME = "rollrook";
 
+    /** The property a mock host sets on its handler, so the SDK can tell it from RollRook. */
+    static readonly MOCK_MARKER = "isMock";
+
     /** The bridge protocol this SDK speaks. */
     static readonly PROTOCOL = 1;
 
@@ -49,6 +52,16 @@ export class Bridge {
      */
     static is_available(): boolean {
         return Bridge.handler() !== undefined;
+    }
+
+    /**
+     * Whether the page runs inside RollRook itself, not a mock host.
+     *
+     * @returns true when RollRook's own handler is installed
+     */
+    static is_native(): boolean {
+        const handler = Bridge.handler();
+        return handler !== undefined && Reflect.get(handler, Bridge.MOCK_MARKER) !== true;
     }
 
     /**

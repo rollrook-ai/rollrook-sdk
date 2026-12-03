@@ -1,15 +1,28 @@
 import { FailedError } from "./errors.js";
 import type {
+    AgentHarness,
     AgentSession,
+    AudioLevels,
+    AudioSettings,
+    AudioTarget,
+    AudioTrack,
+    AudioTracksChange,
     FetchResponse,
     FileEntry,
+    JsonObject,
     JsonValue,
     PluginContext,
+    PluginMessage,
     RavenAnswer,
     RavenTurn,
+    ReverbRoom,
+    SettingValues,
     Theme,
     UsageAccount,
     UsageLimit,
+    UsageSeverity,
+    UsageSnapshot,
+    ViewSlot,
     VisibilityChange,
 } from "./types.js";
 
@@ -142,6 +155,34 @@ export class Wire {
     }
 
     /**
+     * @param record - the object holding the field
+     * @param key - the field's wire name
+     * @param what - the object, for the error message
+     * @returns the field as a date, or undefined when it is null, missing or not a time
+     */
+    static optional_date(record: Record<string, unknown>, key: string, what: string): Date | undefined {
+        const text = Wire.optional_string(record, key, what);
+        const date = text === undefined ? undefined : new Date(text);
+        return date === undefined || Number.isNaN(date.getTime()) ? undefined : date;
+    }
+
+    /**
+     * @param record - the object holding the field
+     * @param key - the field's wire name
+     * @param list_allowed - the values the field may take
+     * @returns the field, one of the allowed values
+     * @throws FailedError when it is something else
+     */
+    static one_of<T extends string>(record: Record<string, unknown>, key: string, list_allowed: readonly T[]): T {
+        const value = record[key];
+        const found = list_allowed.find((allowed: T) => allowed === value);
+        if (found === undefined) {
+            throw new FailedError(`malformed reply: ${key} is not one of ${list_allowed.join(", ")}`);
+        }
+        return found;
+    }
+
+    /**
      * @param raw - the theme as the host sends it
      * @returns the theme
      */
@@ -151,15 +192,19 @@ export class Wire {
         const what = "theme colors";
         return {
             is_dark: Wire.boolean(record, "isDark", "theme"),
+            is_high_contrast: Wire.boolean(record, "isHighContrast", "theme"),
             colors: {
                 background: Wire.string(colors, "background", what),
                 surface: Wire.string(colors, "surface", what),
+                sidebar: Wire.string(colors, "sidebar", what),
                 text: Wire.string(colors, "text", what),
                 secondary_text: Wire.string(colors, "secondaryText", what),
                 tertiary_text: Wire.string(colors, "tertiaryText", what),
                 separator: Wire.string(colors, "separator", what),
                 accent: Wire.string(colors, "accent", what),
+                on_accent: Wire.string(colors, "onAccent", what),
                 caution: Wire.string(colors, "caution", what),
+                segment: Wire.string(colors, "segment", what),
             },
         };
     }
@@ -175,9 +220,32 @@ export class Wire {
             plugin_id: Wire.string(record, "pluginId", "context"),
             plugin_version: Wire.string(record, "pluginVersion", "context"),
             app_version: Wire.string(record, "appVersion", "context"),
+            view_id: Wire.string(record, "viewId", "context"),
+            slot: Wire.one_of(record, "slot", Wire.LIST_SLOTS),
+            instance_id: Wire.string(record, "instanceId", "context"),
             theme: Wire.theme(record["theme"]),
         };
     }
+
+    /** The slots a view may show in. */
+    static readonly LIST_SLOTS: readonly ViewSlot[] = ["dock", "sidebar", "footbar", "popover"];
+
+    /** The code agents RollRook knows. */
+    static readonly LIST_HARNESSES: readonly AgentHarness[] = ["claude", "codex", "agy"];
+
+    /** The severities of a plan limit. */
+    static readonly LIST_SEVERITIES: readonly UsageSeverity[] = ["normal", "warning", "critical"];
+
+    /** The reverb rooms of the mixer. */
+    static readonly LIST_REVERB_ROOMS: readonly ReverbRoom[] = [
+        "smallRoom",
+        "mediumRoom",
+        "largeRoom",
+        "mediumHall",
+        "largeHall",
+        "plate",
+        "cathedral",
+    ];
 
     /**
      * @param raw - a folder entry as the host sends it
@@ -200,7 +268,7 @@ export class Wire {
         const record = Wire.record(raw, "raven answer");
         return {
             is_running: Wire.boolean(record, "isRunning", "raven answer"),
-            answer: Wire.optional_string(record, "answer", "raven answer"),
+            answer: Wire.optional_string(record, "answer", "raven answer") ?? "",
         };
     }
 
@@ -213,7 +281,7 @@ export class Wire {
         return {
             conversation_id: Wire.string(record, "conversationId", "raven turn"),
             is_running: Wire.boolean(record, "isRunning", "raven turn"),
-            answer: Wire.optional_string(record, "answer", "raven turn"),
+            answer: Wire.optional_string(record, "answer", "raven turn") ?? "",
         };
     }
 
@@ -229,6 +297,35 @@ export class Wire {
     }
 
     /**
+     * @param raw - the reply to `settings.get` or the `settings.changed` payload
+     * @returns the values by key
+     */
+    static setting_values(raw: unknown): SettingValues {
+        const values = Wire.record(Wire.record(raw, "settings")["values"], "settings values");
+        const map_values: SettingValues = {};
+        for (const [key, value] of Object.entries(values)) {
+            if (Wire.is_json(value)) {
+                map_values[key] = value;
+            }
+        }
+        return map_values;
+    }
+
+    /**
+     * @param raw - the `message` event's payload
+     * @returns the message
+     */
+    static plugin_message(raw: unknown): PluginMessage {
+        const record = Wire.record(raw, "message");
+        const message = record["message"] ?? null;
+        return {
+            from_view_id: Wire.string(record, "fromViewId", "message"),
+            from_instance_id: Wire.string(record, "fromInstanceId", "message"),
+            message: Wire.is_json(message) ? message : null,
+        };
+    }
+
+    /**
      * @param raw - one session of `agents.list`
      * @returns the session
      */
@@ -237,9 +334,9 @@ export class Wire {
         return {
             id: Wire.string(record, "id", "agent"),
             title: Wire.string(record, "title", "agent"),
-            harness: Wire.string(record, "harness", "agent"),
+            harness: Wire.one_of(record, "harness", Wire.LIST_HARNESSES),
             state: Wire.string(record, "state", "agent"),
-            host: Wire.optional_string(record, "host", "agent"),
+            host: Wire.optional_string(record, "host", "agent") ?? "",
         };
     }
 
@@ -249,12 +346,12 @@ export class Wire {
      */
     static usage_limit(raw: unknown): UsageLimit {
         const record = Wire.record(raw, "usage limit");
-        const resets_at = Wire.optional_string(record, "resetsAt", "usage limit");
-        const reset_date = resets_at === undefined ? undefined : new Date(resets_at);
         return {
+            id: Wire.string(record, "id", "usage limit"),
             title: Wire.string(record, "title", "usage limit"),
             used_percent: Wire.number(record, "usedPercent", "usage limit"),
-            resets_at: reset_date === undefined || Number.isNaN(reset_date.getTime()) ? undefined : reset_date,
+            resets_at: Wire.optional_date(record, "resetsAt", "usage limit"),
+            severity: Wire.one_of(record, "severity", Wire.LIST_SEVERITIES),
         };
     }
 
@@ -264,11 +361,158 @@ export class Wire {
      */
     static usage_account(raw: unknown): UsageAccount {
         const record = Wire.record(raw, "usage account");
+        const what = "usage account";
         return {
-            harness: Wire.string(record, "harness", "usage account"),
-            signed_in_as: Wire.optional_string(record, "signedInAs", "usage account"),
-            plan: Wire.optional_string(record, "plan", "usage account"),
-            list_limits: Wire.array(record, "limits", "usage account").map((item: unknown) => Wire.usage_limit(item)),
+            harness: Wire.one_of(record, "harness", Wire.LIST_HARNESSES),
+            signed_in_as: Wire.optional_string(record, "signedInAs", what),
+            plan: Wire.optional_string(record, "plan", what),
+            is_default: Wire.boolean(record, "isDefault", what),
+            error: Wire.optional_string(record, "error", what),
+            fetched_at: Wire.optional_date(record, "fetchedAt", what),
+            list_limits: Wire.array(record, "limits", what).map((item: unknown) => Wire.usage_limit(item)),
+        };
+    }
+
+    /**
+     * @param raw - the reply to `usage.list` or the `usage.changed` payload
+     * @returns the accounts and the refresh state
+     */
+    static usage_snapshot(raw: unknown): UsageSnapshot {
+        const record = Wire.record(raw, "usage");
+        return {
+            list_accounts: Wire.array(record, "accounts", "usage").map((item: unknown) => Wire.usage_account(item)),
+            is_refreshing: Wire.boolean(record, "isRefreshing", "usage"),
+            next_refresh_at: Wire.optional_date(record, "nextRefreshAt", "usage"),
+        };
+    }
+
+    /**
+     * @param raw - a track's target as the host sends it
+     * @returns the target
+     */
+    static audio_target(raw: unknown): AudioTarget {
+        const record = Wire.record(raw, "audio target");
+        if (record["kind"] === "app") {
+            return { kind: "app", bundle_id: Wire.string(record, "bundleId", "audio target") };
+        }
+        if (record["kind"] === "tab") {
+            return {
+                kind: "tab",
+                session_id: Wire.number(record, "sessionId", "audio target"),
+                tab_id: Wire.number(record, "tabId", "audio target"),
+            };
+        }
+        throw new FailedError("malformed audio target: kind is not app or tab");
+    }
+
+    /**
+     * @param target - a track's target
+     * @returns the target as the host takes it
+     */
+    static audio_target_to_wire(target: AudioTarget): JsonObject {
+        return target.kind === "app"
+            ? { kind: "app", bundleId: target.bundle_id }
+            : { kind: "tab", sessionId: target.session_id, tabId: target.tab_id };
+    }
+
+    /**
+     * @param raw - a track's settings as the host sends them
+     * @returns the settings
+     */
+    static audio_settings(raw: unknown): AudioSettings {
+        const record = Wire.record(raw, "audio settings");
+        const what = "audio settings";
+        return {
+            is_taken_over: Wire.boolean(record, "isTakenOver", what),
+            is_muted: Wire.boolean(record, "isMuted", what),
+            volume: Wire.number(record, "volume", what),
+            pan: Wire.number(record, "pan", what),
+            is_left_inverted: Wire.boolean(record, "isLeftInverted", what),
+            is_right_inverted: Wire.boolean(record, "isRightInverted", what),
+            is_swapped: Wire.boolean(record, "isSwapped", what),
+            width: Wire.number(record, "width", what),
+            is_equalizer_enabled: Wire.boolean(record, "isEqualizerEnabled", what),
+            list_equalizer_gains: Wire.array(record, "equalizerGains", what).filter(
+                (gain: unknown) => typeof gain === "number",
+            ),
+            reverb_room: Wire.one_of(record, "reverbRoom", Wire.LIST_REVERB_ROOMS),
+            reverb_mix: Wire.number(record, "reverbMix", what),
+        };
+    }
+
+    /**
+     * @param settings - some of a track's settings
+     * @returns them as the host takes them
+     */
+    static audio_settings_to_wire(settings: Partial<AudioSettings>): JsonObject {
+        const map_wire: JsonObject = {};
+        for (const [key, value] of Object.entries(settings)) {
+            const wire_key = Wire.map_audio_setting_names[key];
+            if (wire_key !== undefined && Wire.is_json(value)) {
+                map_wire[wire_key] = value;
+            }
+        }
+        return map_wire;
+    }
+
+    /** Each audio setting's wire name, by the SDK's name. */
+    static readonly map_audio_setting_names: Record<string, string> = {
+        is_taken_over: "isTakenOver",
+        is_muted: "isMuted",
+        volume: "volume",
+        pan: "pan",
+        is_left_inverted: "isLeftInverted",
+        is_right_inverted: "isRightInverted",
+        is_swapped: "isSwapped",
+        width: "width",
+        is_equalizer_enabled: "isEqualizerEnabled",
+        list_equalizer_gains: "equalizerGains",
+        reverb_room: "reverbRoom",
+        reverb_mix: "reverbMix",
+    };
+
+    /**
+     * @param raw - one track of `audio.list` or `audio.tracks`
+     * @returns the track
+     */
+    static audio_track(raw: unknown): AudioTrack {
+        const record = Wire.record(raw, "audio track");
+        return {
+            target: Wire.audio_target(record["target"]),
+            name: Wire.string(record, "name", "audio track"),
+            icon_url: Wire.optional_string(record, "iconURL", "audio track") ?? "",
+            is_playing: Wire.boolean(record, "isPlaying", "audio track"),
+            is_capturing: Wire.boolean(record, "isCapturing", "audio track"),
+            settings: Wire.audio_settings(record["settings"]),
+        };
+    }
+
+    /**
+     * @param raw - the reply to `audio.list` or the `audio.tracks` payload
+     * @returns the tracks
+     */
+    static audio_tracks(raw: unknown): AudioTracksChange {
+        const record = Wire.record(raw, "audio tracks");
+        return {
+            list_tracks: Wire.array(record, "tracks", "audio tracks").map((item: unknown) => Wire.audio_track(item)),
+        };
+    }
+
+    /**
+     * @param raw - the `audio.levels` payload
+     * @returns the levels
+     */
+    static audio_levels(raw: unknown): AudioLevels {
+        const record = Wire.record(raw, "audio levels");
+        return {
+            list_levels: Wire.array(record, "levels", "audio levels").map((item: unknown) => {
+                const level = Wire.record(item, "audio level");
+                return {
+                    key: Wire.string(level, "key", "audio level"),
+                    left: Wire.number(level, "left", "audio level"),
+                    right: Wire.number(level, "right", "audio level"),
+                };
+            }),
         };
     }
 

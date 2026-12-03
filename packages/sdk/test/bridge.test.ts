@@ -1,5 +1,7 @@
 import { afterEach, describe, expect, it } from "vitest";
 import {
+    AudioApi,
+    audio,
     Bridge,
     BridgeUnavailableError,
     FailedError,
@@ -7,7 +9,9 @@ import {
     PermissionError,
     RollRookError,
     UnknownMethodError,
+    assets,
     storage,
+    ui,
     usage,
 } from "../src/index.js";
 
@@ -74,18 +78,51 @@ describe("Bridge", () => {
                     harness: "codex",
                     signedInAs: null,
                     plan: "Pro",
-                    limits: [{ title: "Week", usedPercent: 40, resetsAt: "2026-12-05T10:00:00Z" }],
+                    isDefault: true,
+                    error: null,
+                    fetchedAt: "2026-12-05T09:00:00Z",
+                    limits: [{ id: "week", title: "Week", usedPercent: 40, resetsAt: "2026-12-05T10:00:00Z", severity: "warning" }],
                 },
             ],
+            isRefreshing: false,
+            nextRefreshAt: null,
         }));
-        const list_accounts = await usage.list();
-        expect(list_accounts[0]?.signed_in_as).toBeUndefined();
-        expect(list_accounts[0]?.list_limits[0]?.used_percent).toBe(40);
-        expect(list_accounts[0]?.list_limits[0]?.resets_at?.toISOString()).toBe("2026-12-05T10:00:00.000Z");
+        const snapshot = await usage.list();
+        const account = snapshot.list_accounts[0];
+        expect(account?.signed_in_as).toBeUndefined();
+        expect(account?.is_default).toBe(true);
+        expect(account?.fetched_at?.toISOString()).toBe("2026-12-05T09:00:00.000Z");
+        expect(account?.list_limits[0]).toMatchObject({ id: "week", used_percent: 40, severity: "warning" });
+        expect(account?.list_limits[0]?.resets_at?.toISOString()).toBe("2026-12-05T10:00:00.000Z");
+        expect(snapshot.next_refresh_at).toBeUndefined();
     });
 
-    it("treats a null storage reply as unset", async () => {
-        install_handler(async () => null);
+    it("treats a null storage value as unset", async () => {
+        install_handler(async () => ({ value: null }));
         await expect(storage.get("missing")).resolves.toBeUndefined();
+    });
+
+    it("sends audio targets, settings panes and badge dots under their wire names", async () => {
+        const list_messages = install_handler(async () => ({}));
+        await audio.update({ kind: "tab", session_id: 1, tab_id: 42 }, { volume: 1.5, list_equalizer_gains: [1, 2] });
+        await ui.open_settings("code_agents");
+        await ui.badge("");
+        expect(list_messages).toEqual([
+            {
+                method: "audio.update",
+                params: { target: { kind: "tab", sessionId: 1, tabId: 42 }, settings: { volume: 1.5, equalizerGains: [1, 2] } },
+            },
+            { method: "ui.openSettings", params: { pane: "codeAgents" } },
+            { method: "ui.badge", params: { text: "" } },
+        ]);
+        expect(AudioApi.level_key({ kind: "app", bundle_id: "com.apple.Music" })).toBe("app:com.apple.Music");
+    });
+
+    it("points assets at rollrook-asset:// inside RollRook and at placeholders outside", () => {
+        expect(assets.harness("claude")).toMatch(/^data:image\/svg\+xml,/);
+        install_handler(async () => ({}));
+        expect(assets.harness("claude")).toBe("rollrook-asset://harness/claude.png");
+        expect(assets.icon("clock")).toBe("rollrook-asset://icon/clock.svg");
+        expect(assets.app_icon("com.apple.Music")).toBe("rollrook-asset://app-icon/com.apple.Music.png");
     });
 });

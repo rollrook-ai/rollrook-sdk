@@ -14,27 +14,41 @@ export type JsonObject = { [key: string]: JsonValue };
 export interface ThemeColors {
     background: string;
     surface: string;
+    sidebar: string;
     text: string;
     secondary_text: string;
     tertiary_text: string;
     separator: string;
     accent: string;
+    /** Text and icons drawn on the accent. */
+    on_accent: string;
     caution: string;
+    /** A seven-segment display's lit color. */
+    segment: string;
 }
 
 /** RollRook's current theme. */
 export interface Theme {
     is_dark: boolean;
+    is_high_contrast: boolean;
     colors: ThemeColors;
 }
 
-/** What RollRook tells a plugin about itself and the app it runs in. */
+/** Where a view shows in RollRook's stage. */
+export type ViewSlot = "dock" | "sidebar" | "footbar" | "popover";
+
+/** What RollRook tells a view about itself and the app it runs in. */
 export interface PluginContext {
     /** The bridge's protocol number; it moves only when a change breaks plugins. */
     protocol: number;
     plugin_id: string;
     plugin_version: string;
     app_version: string;
+    /** The view this page is, as the manifest names it. */
+    view_id: string;
+    slot: ViewSlot;
+    /** This instance of the view; a footbar view on two displays runs twice. */
+    instance_id: string;
     theme: Theme;
 }
 
@@ -50,8 +64,8 @@ export interface FileEntry {
 export interface RavenAnswer {
     /** Whether Raven is still working on the conversation's latest turn. */
     is_running: boolean;
-    /** Raven's last answer, or undefined before there is one. */
-    answer: string | undefined;
+    /** Raven's last answer, `""` before there is one. */
+    answer: string;
 }
 
 /** A change in a conversation the plugin started, delivered as the `raven.turn` event. */
@@ -59,33 +73,67 @@ export interface RavenTurn extends RavenAnswer {
     conversation_id: string;
 }
 
+/** The code agents RollRook knows: Claude Code, Codex and Antigravity. */
+export type AgentHarness = "claude" | "codex" | "agy";
+
+/** The states a session reports today; new ones may come, so `AgentSession.state` is a string. */
+export type KnownAgentState =
+    | "idle"
+    | "thinking"
+    | "working"
+    | "needs_approval"
+    | "needs_input"
+    | "compacting"
+    | "done"
+    | "error"
+    | "rate_limited"
+    | "ended";
+
 /** A code agent session RollRook watches. */
 export interface AgentSession {
     id: string;
     title: string;
-    /** The code agent running the session, e.g. Claude Code, Codex or Antigravity. */
-    harness: string;
-    /** The session's state as RollRook reports it, e.g. working or waiting. */
+    harness: AgentHarness;
+    /** One of `KnownAgentState`, or a state newer than this SDK. */
     state: string;
-    /** The machine the session runs on, or undefined when the host does not say. */
-    host: string | undefined;
+    /** The name of the machine the session runs on. */
+    host: string;
 }
+
+/** How close a plan limit is to running out. */
+export type UsageSeverity = "normal" | "warning" | "critical";
 
 /** One plan limit of a code agent account. */
 export interface UsageLimit {
+    id: string;
     title: string;
     /** How much of the limit is used, from 0 to 100. */
     used_percent: number;
     /** When the limit resets, or undefined when it does not say. */
     resets_at: Date | undefined;
+    severity: UsageSeverity;
 }
 
 /** A code agent account and its plan limits. */
 export interface UsageAccount {
-    harness: string;
+    harness: AgentHarness;
     signed_in_as: string | undefined;
     plan: string | undefined;
+    /** Whether this is the account the code agent uses by default. */
+    is_default: boolean;
+    /** Why the last read failed, or undefined when it did not. */
+    error: string | undefined;
+    /** When the limits were last read, or undefined before any read. */
+    fetched_at: Date | undefined;
     list_limits: UsageLimit[];
+}
+
+/** The code agent accounts and when they are read next: `usage.list` and the `usage.changed` event. */
+export interface UsageSnapshot {
+    list_accounts: UsageAccount[];
+    is_refreshing: boolean;
+    /** When the next read runs, or undefined while one runs. */
+    next_refresh_at: Date | undefined;
 }
 
 /** A request `net.fetch` sends through RollRook. */
@@ -100,21 +148,112 @@ export interface FetchRequest {
 /** The reply to a `net.fetch` request. */
 export interface FetchResponse {
     status: number;
+    /** The response's headers, names in lowercase. */
     map_headers: Record<string, string>;
     /** The body, as text. */
     body: string;
 }
 
-/** The `visibility` event: the plugin's tab was shown or hidden. */
+/** The `visibility` event: the view was shown or hidden. */
 export interface VisibilityChange {
     is_shown: boolean;
 }
 
+/** The plugin's settings, each key its value or its default. */
+export type SettingValues = Record<string, JsonValue>;
+
+/** The `message` event: what another instance of the plugin broadcast. */
+export interface PluginMessage {
+    from_view_id: string;
+    from_instance_id: string;
+    message: JsonValue;
+}
+
+/** The pane `ui.open_settings` opens: the plugin's own settings or the code agent accounts. */
+export type SettingsPane = "plugin" | "code_agents";
+
+/** A source of sound the mixer controls: an app or a Chrome tab. */
+export type AudioTarget =
+    | { kind: "app"; bundle_id: string }
+    | { kind: "tab"; session_id: number; tab_id: number };
+
+/** The rooms the mixer's reverb simulates. */
+export type ReverbRoom =
+    | "smallRoom"
+    | "mediumRoom"
+    | "largeRoom"
+    | "mediumHall"
+    | "largeHall"
+    | "plate"
+    | "cathedral";
+
+/** How the mixer treats one track's sound. RollRook clamps each value as it takes it. */
+export interface AudioSettings {
+    /** Whether the mixer has taken the track's sound over; the rest applies only then. */
+    is_taken_over: boolean;
+    is_muted: boolean;
+    /** From 0 to 2; 1 leaves the sound as it is. */
+    volume: number;
+    /** From −1 (left) to 1 (right). */
+    pan: number;
+    is_left_inverted: boolean;
+    is_right_inverted: boolean;
+    is_swapped: boolean;
+    /** Stereo width, from 0 (mono) to 2; 1 leaves it as it is. */
+    width: number;
+    is_equalizer_enabled: boolean;
+    /** Ten gains from −12 to 12 dB, at 32, 64, 125, 250, 500, 1k, 2k, 4k, 8k and 16k Hz. */
+    list_equalizer_gains: number[];
+    reverb_room: ReverbRoom;
+    /** From 0 (dry) to 1. */
+    reverb_mix: number;
+}
+
+/** One source of sound the mixer shows. */
+export interface AudioTrack {
+    target: AudioTarget;
+    name: string;
+    /** An asset URL of the app's or the site's icon. */
+    icon_url: string;
+    is_playing: boolean;
+    is_capturing: boolean;
+    settings: AudioSettings;
+}
+
+/** Whether the mixer is on and may capture sound. */
+export interface AudioStatus {
+    is_enabled: boolean;
+    is_permitted: boolean;
+}
+
+/** One track's peak levels, from 0 to 1. */
+export interface AudioLevel {
+    /** `app:<bundleId>` or `tab:<sessionId>:<tabId>`; see `AudioApi.level_key`. */
+    key: string;
+    left: number;
+    right: number;
+}
+
+/** The `audio.tracks` event. */
+export interface AudioTracksChange {
+    list_tracks: AudioTrack[];
+}
+
+/** The `audio.levels` event, about 30 times a second while meters are on. */
+export interface AudioLevels {
+    list_levels: AudioLevel[];
+}
+
 /** The events RollRook delivers, by name, with their payloads. */
 export interface EventMap {
-    theme: Theme;
-    visibility: VisibilityChange;
+    "theme": Theme;
+    "visibility": VisibilityChange;
+    "settings.changed": SettingValues;
+    "message": PluginMessage;
     "raven.turn": RavenTurn;
+    "usage.changed": UsageSnapshot;
+    "audio.tracks": AudioTracksChange;
+    "audio.levels": AudioLevels;
 }
 
 /** The name of an event RollRook delivers. */

@@ -1,5 +1,8 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
+    audio,
+    video,
+    FailedError,
     InvalidParamsError,
     PermissionError,
     agents,
@@ -7,6 +10,7 @@ import {
     events,
     files,
     raven,
+    settings,
     storage,
     theme,
     ui,
@@ -18,7 +22,15 @@ const MANIFEST = {
     id: "test.mock",
     name: "Mock test",
     version: "1.2.3",
-    main: "index.html",
+    views: [
+        { id: "panel", slot: "dock", entry: "index.html" },
+        { id: "pick", slot: "popover", entry: "pick.html", width: 300, height: 360 },
+    ],
+    settings: [
+        { key: "minutes", type: "number", title: "Minutes", default: 25 },
+        { key: "cities", type: "json", title: "Cities", default: [{ name: "Shanghai" }] },
+        { key: "mode", type: "enum", title: "Mode", options: [{ value: "a", title: "A" }] },
+    ],
     permissions: ["raven"],
 };
 
@@ -42,9 +54,16 @@ describe("MockHost", () => {
     it("sets the context and the theme variables", async () => {
         expect(context.current()?.plugin_id).toBe("test.mock");
         const current = await context.get();
-        expect(current).toMatchObject({ protocol: 1, plugin_version: "1.2.3", theme: { is_dark: false } });
+        expect(current).toMatchObject({
+            protocol: 1,
+            plugin_version: "1.2.3",
+            view_id: "panel",
+            slot: "dock",
+            theme: { is_dark: false, is_high_contrast: false },
+        });
+        expect(current.instance_id).toMatch(/^mock-/);
         const style = getComputedStyle(document.documentElement);
-        expect(style.getPropertyValue("--rr-background").trim()).toBe("#f5f5f7");
+        expect(style.getPropertyValue("--rr-segment").trim()).toBe("rgb(158, 18, 18)");
     });
 
     it("keeps storage values in localStorage", async () => {
@@ -71,6 +90,7 @@ describe("MockHost", () => {
         ]);
         await files.delete("notes");
         await expect(files.list("")).resolves.toHaveLength(1);
+        await expect(files.list("missing")).rejects.toBeInstanceOf(FailedError);
     });
 
     it("refuses paths out of the data folder", async () => {
@@ -95,14 +115,68 @@ describe("MockHost", () => {
     it("refuses methods the manifest does not grant", async () => {
         await expect(agents.list()).rejects.toBeInstanceOf(PermissionError);
         await expect(usage.list()).rejects.toBeInstanceOf(PermissionError);
+        await expect(audio.list()).rejects.toBeInstanceOf(PermissionError);
+        await expect(video.toggle_picture(1, 2)).rejects.toBeInstanceOf(PermissionError);
+    });
+
+    it("keeps settings with the manifest's defaults and tells the page of changes", async () => {
+        await expect(settings.get()).resolves.toEqual({ minutes: 25, cities: [{ name: "Shanghai" }], mode: "a" });
+        const handler = vi.fn();
+        const unsubscribe = events.on("settings.changed", handler);
+        await settings.set("minutes", 50);
+        unsubscribe();
+        expect(handler).toHaveBeenCalledWith({ minutes: 50, cities: [{ name: "Shanghai" }], mode: "a" });
+        await expect(settings.set("unknown", 1)).rejects.toBeInstanceOf(InvalidParamsError);
+    });
+
+    it("opens a popover view as an overlay and closes it", async () => {
+        await ui.popover("pick");
+        const popover = document.querySelector("rollrook-mock-popover");
+        const frame = popover?.shadowRoot?.querySelector("iframe");
+        expect(frame?.getAttribute("src")).toContain("pick.html?rr-view=pick");
+        await ui.close_popover();
+        await expect(ui.popover("panel")).rejects.toBeInstanceOf(InvalidParamsError);
+        await ui.width(180);
+        expect(host?.width).toBe(180);
     });
 
     it("returns sample agents and usage when granted", async () => {
         host?.uninstall();
         host = MockHost.install({ list_permissions: ["agents.read"] });
         await expect(agents.list()).resolves.toHaveLength(3);
-        const list_accounts = await usage.list();
-        expect(list_accounts.map((account) => account.harness)).toEqual(["claude-code", "codex", "antigravity"]);
+        const snapshot = await usage.list();
+        expect(snapshot.list_accounts.map((account) => account.harness)).toEqual(["claude", "codex", "agy"]);
+        expect(snapshot.is_refreshing).toBe(false);
+        const handler = vi.fn();
+        const unsubscribe = events.on("usage.changed", handler);
+        await usage.refresh();
+        expect(handler).toHaveBeenCalledWith(expect.objectContaining({ is_refreshing: true }));
+        unsubscribe();
+    });
+
+    it("mixes sample tracks and sends their levels", async () => {
+        host?.uninstall();
+        host = MockHost.install({ list_permissions: ["audio"] });
+        const list_tracks = await audio.list();
+        expect(list_tracks).toHaveLength(3);
+        const first = list_tracks[0];
+        if (first === undefined) {
+            throw new Error("no sample track");
+        }
+        const tracks_handler = vi.fn();
+        const unsubscribe_tracks = events.on("audio.tracks", tracks_handler);
+        await audio.update(first.target, { volume: 5, is_muted: true });
+        unsubscribe_tracks();
+        expect(tracks_handler.mock.calls[0]?.[0].list_tracks[0].settings).toMatchObject({ volume: 2, is_muted: true });
+        const levels = await new Promise<number>((resolve) => {
+            const unsubscribe = events.on("audio.levels", (change) => {
+                unsubscribe();
+                resolve(change.list_levels.length);
+            });
+            void audio.meters(true);
+        });
+        await audio.meters(false);
+        expect(levels).toBe(3);
     });
 
     it("switches theme and tells the page", async () => {
@@ -123,6 +197,8 @@ describe("MockHost", () => {
         const toolbar = document.querySelector("rollrook-mock-host");
         expect(toolbar?.shadowRoot?.textContent).toContain("Saved");
         expect(toolbar?.shadowRoot?.querySelector(".badge")?.textContent).toBe("3");
+        await ui.badge("");
+        expect(toolbar?.shadowRoot?.querySelector(".badge")?.classList.contains("dot")).toBe(true);
         await ui.badge(undefined);
         expect(toolbar?.shadowRoot?.querySelector<HTMLElement>(".badge")?.hidden).toBe(true);
     });
