@@ -213,10 +213,12 @@ export interface AudioSettings {
 export interface AudioTrack {
     target: AudioTarget;
     name: string;
-    /** An asset URL of the app's or the site's icon. */
-    icon_url: string;
+    /** An asset URL of the app's icon or the page's icon, or undefined when it has none. */
+    icon_url: string | undefined;
     is_playing: boolean;
     is_capturing: boolean;
+    /** Whether a tab plays a video `video.toggle_picture` can show; false for an app. */
+    has_video: boolean;
     settings: AudioSettings;
 }
 

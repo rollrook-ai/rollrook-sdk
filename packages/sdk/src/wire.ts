@@ -481,9 +481,10 @@ export class Wire {
         return {
             target: Wire.audio_target(record["target"]),
             name: Wire.string(record, "name", "audio track"),
-            icon_url: Wire.optional_string(record, "iconURL", "audio track") ?? "",
+            icon_url: Wire.optional_string(record, "iconURL", "audio track"),
             is_playing: Wire.boolean(record, "isPlaying", "audio track"),
             is_capturing: Wire.boolean(record, "isCapturing", "audio track"),
+            has_video: record["hasVideo"] === true,
             settings: Wire.audio_settings(record["settings"]),
         };
     }

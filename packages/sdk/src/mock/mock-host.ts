@@ -335,6 +335,9 @@ export class MockHost {
             case "audio.requestPermission":
                 return { isPermitted: true };
             case "audio.list":
+                if (!this.is_audio_enabled) {
+                    throw new Error("failed: the mixer is off");
+                }
                 return { tracks: this.list_tracks };
             case "audio.update":
                 return this.audio_update(params, false);
@@ -875,6 +878,7 @@ export class MockHost {
             iconURL: icon_url,
             isPlaying: is_playing,
             isCapturing: false,
+            hasVideo: target["kind"] === "tab",
             settings: { ...MockSamples.DEFAULT_AUDIO_SETTINGS },
         });
         return [
