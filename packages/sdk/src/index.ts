@@ -37,6 +37,8 @@ export { NetApi } from "./net.js";
 export { PluginApi } from "./plugin.js";
 export { RavenApi } from "./raven.js";
 export type { RavenWaitOptions } from "./raven.js";
+export { SegmentDisplay } from "./segment-display.js";
+export type { Segment, SegmentDisplayOptions, SegmentPoint } from "./segment-display.js";
 export { SettingsApi } from "./settings.js";
 export { StorageApi } from "./storage.js";
 export { SystemApi } from "./system.js";

@@ -364,3 +364,44 @@ html[data-rr-high-contrast] {
         transition-duration: 1ms !important;
     }
 }
+
+/* Segment displays (SegmentDisplay): lit in --rr-segment, unlit faintly, glowing in the dark theme */
+
+.rr-segment-display {
+    display: block;
+    flex: none;
+    overflow: visible;
+    color: var(--rr-segment, CanvasText);
+}
+
+.rr-segment-display .lit,
+.rr-segment-display .colons,
+.rr-segment-display .unlit { fill: currentColor; }
+
+.rr-segment-display .unlit { fill-opacity: 0.1; }
+
+.rr-segment-display .stroke {
+    fill: none;
+    stroke: currentColor;
+    stroke-linecap: round;
+}
+
+.rr-segment-display .unlit.stroke { stroke-opacity: 0.1; }
+
+html[data-rr-scheme="dark"] .rr-segment-display .lit,
+html[data-rr-scheme="dark"] .rr-segment-display .colons {
+    filter: drop-shadow(0 0 var(--rr-segment-glow, 1.6px) color-mix(in srgb, currentColor 55%, transparent));
+}
+
+.rr-segment-display.is-blinking .colons {
+    animation: rr-segment-blink 2s linear infinite;
+    animation-delay: var(--rr-segment-blink-delay, 0ms);
+}
+
+@keyframes rr-segment-blink {
+    0% { opacity: 0; }
+    4% { opacity: 1; }
+    50% { opacity: 1; }
+    54% { opacity: 0; }
+    100% { opacity: 0; }
+}
