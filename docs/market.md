@@ -74,6 +74,7 @@ A plugin summary is:
 `icon_url` and `download_url` are relative to the site. `icon_url` is null when the plugin has no icon. `min_rollrook` and `repository` are null when not given.
 
 - `GET /api/v1/plugins?q=<text>&sort=popular|recent` returns `{"plugins": [summary, ...]}`. `q` matches id, name, publisher and description, ignoring case. Popular is the default sort.
+- Adding `page=<n>` (from 1) and optionally `per_page=<n>` (default 24, at most 100) returns one page of the same results, `{"plugins": [summary, ...], "page": n, "per_page": n, "total": n}`, where `total` counts every match. A page past the end has no plugins. A `page` or `per_page` that is not a whole number from 1, or a `per_page` over 100, answers `400`. Without `page` the answer is every match, unpaged, as RollRook reads it.
 - `GET /api/v1/plugins?ids=a.b,c.d` returns the summaries of just those ids, for update checks. Ids unknown or taken down are left out.
 - `GET /api/v1/plugins/<id>` returns the summary plus `"versions": [{"version", "published_at", "size", "sha256", "min_rollrook"}]` (newest first) and `"readme"`. `readme` is the package's `README.md` text, or null. A plugin unknown or taken down answers `404`.
 - `GET /api/v1/plugins/<id>/icon` returns the latest package's icon, SVG or PNG, with `Content-Security-Policy: default-src 'none'; style-src 'unsafe-inline'` and `X-Content-Type-Options: nosniff`.
