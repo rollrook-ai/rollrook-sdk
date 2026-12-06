@@ -99,7 +99,11 @@ Every plugin may use `context`, `storage`, `files`, `settings`, `ui`, `system` a
 | `agents.read` | `agents.list`, `usage.list`, `usage.refresh` and `usage.changed` |
 | `audio` | the `audio` calls and the `audio.tracks` and `audio.levels` events: the mixer's tracks, their settings and meters |
 | `video` | `video.toggle_picture`, a browser tab's video in the sidebar |
-| `people.read` | `people.list`: the people the user set down in RollRook's People, with their names and addresses |
+| `people.read` | `people.list`: the people the user set down in RollRook's People, with their names and addresses, and `assets.person(id)`, their photos |
+| `people.write` | `people.add`: add someone to People |
+| `calendar.read` | `calendar.events` and `calendar.open_event`: the events of the calendars on the Mac, with their guests |
+| `browser` | the `browser` calls and events: a Chrome of the plugin's own (below) |
+| `models:<kind>` | the `models` calls and events for that kind of RollRook's local models (below); `models:speech-to-text` now |
 | `net:<host>` | that host over https and wss, from the page (fetch, WebSocket, images, media, fonts, styles, frames) and through `net.fetch`; `net:*.example.com` takes its subdomains, not `example.com` itself |
 | `net:*` | every site; the user sees it as reaching any website, so ask for named hosts when you can |
 
@@ -111,7 +115,7 @@ The user sees the list when installing and grants it once. A call without its pe
 
 ```ts
 import "@rollrook-ai/sdk/theme.css";
-import { agents, assets, assistant, audio, calendar, context, events, files, net, people, plugin, raven, settings, storage, system, theme, ui, usage, video } from "@rollrook-ai/sdk";
+import { agents, assets, assistant, audio, browser, calendar, context, events, files, models, net, people, plugin, raven, settings, storage, system, theme, ui, usage, video } from "@rollrook-ai/sdk";
 ```
 
 | Call | Returns | Permission |
@@ -119,6 +123,7 @@ import { agents, assets, assistant, audio, calendar, context, events, files, net
 | `context.get()` / `context.current()` | `PluginContext`: `{ protocol, plugin_id, plugin_version, app_version, view_id, slot, instance_id, theme }` | |
 | `storage.get(key)` / `set(key, value)` / `delete(key)` / `keys()` | the value or `undefined`; keys at most 200 characters, 5 MB in all | |
 | `files.read(path)` / `write(path, text)` / `list(path = "")` / `delete(path)` | text, `FileEntry[]` (`{ name, is_directory, size }`); a missing folder throws `FailedError` | |
+| `files.read_bytes(path, { offset?, length? })` / `write_bytes(path, bytes, { append? })` / `stat(path)` | `{ bytes, size }` (at most 16 MB a call; loop on `offset`), the size after writing, `FileStat` (`{ exists, is_directory, size, modified_at }`) | |
 | `settings.get()` / `settings.set(key, value)` | `SettingValues`, by key | |
 | `ui.toast(text)` | | |
 | `ui.badge(text \| undefined)` | the view's tab or strip button; `""` a dot, `undefined` clears | |
@@ -129,11 +134,12 @@ import { agents, assets, assistant, audio, calendar, context, events, files, net
 | `ui.context(title \| undefined, detail?)` | tells the assistant in the dock what a sidebar page shows: a chip with `title`, and `detail` (its ids for your tools) under each request | |
 | `ui.export_pdf({ file_name, width, height })` | asks where to save, then prints the page's `@media print` layout into a vector PDF, pages `width` × `height` points; `false` when cancelled | |
 | `ui.popover(view_id)` / `ui.close_popover()` | opens a popover view anchored to this view, closes it | |
-| `ui.open_settings("plugin" \| "code_agents")` | opens Settings at the plugin or the code agent accounts | |
+| `ui.open_settings("plugin" \| "code_agents" \| "models")` | opens Settings at the plugin, the code agent accounts or the local models | |
 | `system.open_url(url)` | opens an http(s) page in the user's browser | |
 | `system.search_cities(query)` | `City[]` (`{ name, time_zone_id }`), up to 8, from the Mac's time zones and Apple Maps | |
 | `plugin.broadcast(message)` | sends JSON to the plugin's other views and instances, as `message` | |
 | `calendar.publish(list_items)` | replaces the plugin's items on the calendar | `contributes.calendar` |
+| `calendar.events(start, end)` / `calendar.open_event(id)` | `CalendarEvent[]`: `{ id, title, start, end, is_all_day, calendar, calendar_color, location, notes, url, organizer, list_attendees, is_recurring }`; shows an event on RollRook's calendar | `calendar.read` |
 | `assistant.tool(name, handler)` | registers a tool's `run` (and `preview`); an unsubscribe | `contributes.raven.tools` |
 | `raven.ask(prompt, conversation_id?)` | the conversation's id | `raven` |
 | `raven.answer(id)` / `raven.wait(id, { signal?, on_progress? })` / `raven.open(id)` | `RavenAnswer`: `{ is_running, answer }`, `answer` `""` before any | `raven` |
@@ -142,17 +148,24 @@ import { agents, assets, assistant, audio, calendar, context, events, files, net
 | `audio.status()` / `enable(on)` / `request_permission()` / `list()` / `update(target, settings)` / `reset(target)` / `meters(on)` | the mixer: `AudioTrack[]` with each track's `AudioSettings`; `AudioApi.level_key(target)` names its levels | `audio` |
 | `video.toggle_picture(session_id, tab_id)` | | `video` |
 | `people.list()` | `Person[]`: `{ id, name, list_addresses }`, by name; `id` stays while the person is kept | `people.read` |
+| `people.add(name, list_addresses)` | the new person's id | `people.write` |
+| `browser.status` / `launch` / `set_camera` / `stop` / `pages` / `open` / `navigate` / `close` / `focus` / `bring_forward` / `evaluate` / `add_script` / `add_binding` / `click` / `insert_text` / `screenshot` / `cookies` / `delete_cookies` / `clear_cookies` | a Chrome of the plugin's own; see below | `browser` |
+| `models.list(kind?)` / `status(id)` / `policy()` / `download(id)` / `cancel_download(id)` / `delete(id)` / `transcribe(request)` / `detect_speech(path)` / `cancel(job_id)` | RollRook's local models; see below | `models:<kind>` |
 | `net.fetch({ url, method?, map_headers?, body? })` | `{ status, map_headers, body }`, body as text | `net:<host>` |
-| `assets.harness(name)` / `assets.icon(name)` / `assets.app_icon(bundle_id)` | URLs of RollRook's shared pictures: code agent marks, Lucide icons (`currentColor`: show them as a CSS mask), app icons; placeholders in the mock | |
+| `assets.harness(name)` / `assets.icon(name)` / `assets.app_icon(bundle_id)` / `assets.person(id)` | URLs of RollRook's shared pictures: code agent marks, Lucide icons (`currentColor`: show them as a CSS mask), app icons, people's photos (`people.read`; not found without one, so keep initials under it); placeholders in the mock | |
 | `theme.follow()` | marks `<html>` with `data-rr-scheme` and `data-rr-high-contrast` as the theme changes | |
 | `new SegmentDisplay({ digit_height, is_blinking? }).render(text)` | an SVG of digits and letters drawn as RollRook's segment displays, lit in `--rr-segment` | |
 | `events.on(name, handler)` | an unsubscribe | |
 
-Events: `theme`, `visibility` (`{ is_shown }`; pause timers and polling while hidden), `settings.changed` (all values), `message` (`{ from_view_id, from_instance_id, message }`), `raven.turn`, `usage.changed` (a `UsageSnapshot`), `audio.tracks`, `audio.levels`, `calendar.open`, `calendar.move` and `view.open` (`{ state }`). Code agents' `harness` is `claude`, `codex` or `agy`.
+Events: `theme`, `visibility` (`{ is_shown }`; pause timers and polling while hidden), `settings.changed` (all values), `message` (`{ from_view_id, from_instance_id, message }`), `raven.turn`, `usage.changed` (a `UsageSnapshot`), `audio.tracks`, `audio.levels`, `calendar.open`, `calendar.move`, `view.open` (`{ state }`), `browser.state`, `browser.page`, `browser.console`, `browser.binding`, `models.changed`, `models.progress` and `models.policy`. Code agents' `harness` is `claude`, `codex` or `agy`.
 
 Fields are snake_case in the SDK even where the wire uses camelCase. Errors are all `RollRookError` with a `code`: `PermissionError`, `InvalidParamsError`, `UnknownMethodError` (the RollRook is older than the call), `FailedError`, and `BridgeUnavailableError` (not inside RollRook and no mock host). Catch them where the user can act on them.
 
 Dock and sidebar pages may go full screen with `element.requestFullscreen()` (check `document.fullscreenEnabled`), and `<input type="file">` opens an open panel. Only the page's main frame reaches the bridge: show generated or untrusted HTML in an `<iframe sandbox="allow-scripts">` (never with `allow-same-origin`), which then reaches neither the bridge nor the page.
+
+**The plugin's browser** (`browser`). `browser.launch({ profile?, camera? })` starts Google Chrome as a separate instance with a profile folder RollRook keeps for the plugin (`default`, or a name of lowercase letters, digits and dashes), a stand-in camera showing a PNG from the data folder (draw it the right way round), a silent microphone and no sound; it never touches the user's own Chrome, and quits with RollRook or when the plugin is turned off. `browser.open(url, { is_background })` gives a `page_id`; drive the page with `evaluate`, `click(x, y)` and `insert_text` (sent to that page only, never to the Mac's pointer), inject with `add_script` (before the page's own scripts, in every frame and worker) and `add_binding(page_id, name, { record, list_forward })`, a function the page calls with JSON objects that have a `type`: RollRook writes them as JSON lines into files of the data folder (`record.map_files` by type, `other_file` for the rest), appends the base64 bytes of `record.chunks` types to a file per key (adding `file`, `offset`, `bytes`, and an RMS `level` for `s16le` samples), and sends the `list_forward` types on as `browser.binding` events. `cookies()` gives names and domains only, never values, even while the browser is not running; `delete_cookies` and `clear_cookies` sign it out of sites. Events: `browser.state`, `browser.page`, `browser.console`, `browser.binding`.
+
+**Local models** (`models:<kind>`). RollRook keeps models on the Mac in one folder, shared by every plugin; the user downloads, deletes and picks a default per kind in Settings › Models (`ui.open_settings("models")`), and `models.download(id)` / `delete(id)` ask the user first. `models.list()` gives `LocalModel`s (`{ id, kind, title, size, memory, speed, accuracy, state, progress, error, is_default }`). `models.transcribe({ list_paths, model?, language?, prompt?, vad?, script?, job_id? })` reads 16 kHz mono 16-bit WAV files from the data folder with one speech-to-text model (`model` an id, or the user's default), giving each file's `language`, `text`, `log_probability`, `confidence` and timed `list_segments`; `models.detect_speech(path)` gives where speech is. Pass a `job_id` to follow `models.progress` and stop it with `models.cancel`. In Low Power Mode (and on battery if the user chose so) runs are refused: catch `FailedError` and check `ModelsApi.is_paused(error)` (its message says why, ready to show), and follow `models.policy` to run again when allowed. Only `speech-to-text` exists now; later kinds (an `llm`'s `models.generate`) follow the same shape under their own permission.
 
 A footbar view on two displays runs twice, each with its own `instance_id`; instances share storage, files and settings. A view stays loaded while hidden.
 

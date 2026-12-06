@@ -52,6 +52,10 @@ Required: `id`, `name`, `version`, and `views` or `main`. Everything else is opt
   - `audio`: read and change the mixer: the sound of each app and browser tab, and its meters;
   - `video`: show and hide a browser tab's video in the sidebar;
   - `people.read`: read the people the user set down in People (each one's id, name and addresses), so a plugin can link what it keeps to them as Raven's mentions do; their photos stay in RollRook;
+  - `people.write`: add people to People (`people.add`), as the user does there;
+  - `calendar.read`: read the events of the calendars on the Mac, with their guests, and show one of them on RollRook's calendar page;
+  - `browser`: run a Chrome of the plugin's own, apart from the user's (below, under The plugin's browser);
+  - `models:<kind>`: use RollRook's local models of a kind (`models:speech-to-text`), below under Local models;
   - `net:<host>`: reach that host over https and secure websockets, from the page itself (fetch, WebSocket, pictures, media, fonts, styles, frames) and through `net.fetch`; `net:*.<domain>` takes the domain's subdomains, not the domain itself; `net:*` takes every site, and is shown to the user as reaching any website.
 
 ## Contributions
@@ -104,13 +108,13 @@ Only the page's own main frame, served from `rollrook-plugin://<id>/`, may call:
 
 The promise resolves with the method's result, always a JSON object, or rejects with an error whose message begins with a code: `permission:` (not granted), `invalid:` (bad parameters), `unknown:` (no such method), `failed:` (it could not be done).
 
-Before the page's own scripts run, RollRook sets `window.__rollrook = { protocol, pluginId, pluginVersion, appVersion, viewId, slot, instanceId, theme }` and a `<style id="rollrook-theme">` on `:root` with the theme's CSS variables, which it rewrites when the theme changes. It delivers events by calling `window.__rollrookEvent(name, payload)`, which the SDK defines as it loads; RollRook sends no event before the page has loaded.
+Before the page's own scripts run, RollRook sets `window.__rollrook = { protocol, pluginId, pluginVersion, appVersion, viewId, slot, instanceId, theme, features }` and a `<style id="rollrook-theme">` on `:root` with the theme's CSS variables, which it rewrites when the theme changes. `features` lists what this RollRook can do that came after protocol 1's first calls, so a page can tell before calling: `raven.pictures`, `files.bytes`, `browser`, `models`, `calendar.events` and `people.add` (an older RollRook lists fewer, or has no `features`). It delivers events by calling `window.__rollrookEvent(name, payload)`, which the SDK defines as it loads; RollRook sends no event before the page has loaded.
 
 ### Methods
 
 | Method | Params | Result | Permission |
 |---|---|---|---|
-| `context.get` | | `{ protocol, pluginId, pluginVersion, appVersion, viewId, slot, instanceId, theme }` | |
+| `context.get` | | `{ protocol, pluginId, pluginVersion, appVersion, viewId, slot, instanceId, theme, features }` | |
 | `storage.get` | `{ key }` | `{ value }`, `value` `null` when unset | |
 | `storage.set` | `{ key, value }` (any JSON) | `{}` | |
 | `storage.delete` | `{ key }` | `{}` | |
@@ -119,6 +123,9 @@ Before the page's own scripts run, RollRook sets `window.__rollrook = { protocol
 | `files.write` | `{ path, text }`, missing folders made | `{}` | |
 | `files.list` | `{ path }` (`""` for the root) | `{ entries: [{ name, isDirectory, size }] }`; `failed:` for a missing folder | |
 | `files.delete` | `{ path }`, a folder with all it holds | `{}` | |
+| `files.readBytes` | `{ path, offset?, length? }`, `length` at most 16 MB (the rest of the file, up to that, when left out) | `{ base64, size }`, `size` the whole file's | |
+| `files.writeBytes` | `{ path, base64, append? }`, missing folders made | `{ size }`, the file's size after | |
+| `files.stat` | `{ path }` | `{ exists, isDirectory, size, modifiedAt }`, `modifiedAt` ISO 8601 or `null` | |
 | `settings.get` | | `{ values }`, each key its value or its default | |
 | `settings.set` | `{ key, value }`, checked against its type | `{}` | |
 | `ui.toast` | `{ text }` | `{}` | |
@@ -131,7 +138,7 @@ Before the page's own scripts run, RollRook sets `window.__rollrook = { protocol
 | `ui.openView` | `{ viewId }`: show a `dock` or `sidebar` view | `{}` | |
 | `ui.popover` | `{ viewId }`: open a `popover` view anchored to the calling view | `{}` | |
 | `ui.closePopover` | | `{}` | |
-| `ui.openSettings` | `{ pane }`: `plugin` (this plugin's settings) or `codeAgents` | `{}` | |
+| `ui.openSettings` | `{ pane }`: `plugin` (this plugin's settings), `codeAgents` or `models` (RollRook's local models) | `{}` | |
 | `system.openURL` | `{ url }` (http or https), in the user's browser | `{}` | |
 | `system.searchCities` | `{ query }` | `{ cities: [{ name, timeZoneId }] }`: the Mac's time zones and Apple Maps' places, up to 8 | |
 | `plugin.broadcast` | `{ message }` (any JSON), to the plugin's other instances | `{}` | |
@@ -151,6 +158,11 @@ Before the page's own scripts run, RollRook sets `window.__rollrook = { protocol
 | `audio.meters` | `{ isOn }`: send `audio.levels` while on and the view shows | `{}` | `audio` |
 | `video.togglePicture` | `{ sessionId, tabId }` | `{}` | `video` |
 | `people.list` | | `{ people: [{ id, name, addresses }] }`, by name; `id` stays the same while the person is kept | `people.read` |
+| `people.add` | `{ name, addresses }` | `{ id }`, the new person's; asks nothing | `people.write` |
+| `calendar.events` | `{ start, end }` (ISO 8601) | `{ events }`, by start, as under Calendar events; `failed:` when RollRook may not read the calendars | `calendar.read` |
+| `calendar.openEvent` | `{ id }` | `{}`: shows RollRook's calendar page at the event, opened | `calendar.read` |
+| `browser.*` | below, under The plugin's browser | | `browser` |
+| `models.*` | below, under Local models | | `models:<kind>` |
 | `net.fetch` | `{ url, method?, headers?, body? }` | `{ status, headers, body }` (text, headers lowercase) | `net:<host>` |
 
 Values:
@@ -178,6 +190,8 @@ Values:
 | `calendar.open` | `{ id }` when the user clicks the plugin's item on the calendar (`contributes.calendar`) |
 | `calendar.move` | `{ id, start?, end?, due? }` when the user drags the plugin's item to a new time (`contributes.calendar`) |
 | `view.open` | `{ state }` when the user presses Open on a change a tool's result offered to open this view at |
+| `browser.state`, `browser.page`, `browser.console`, `browser.binding` | below, under The plugin's browser (`browser`) |
+| `models.changed`, `models.progress`, `models.policy` | below, under Local models (`models:<kind>`) |
 
 `calendar.open`, `calendar.move` and `view.open` wait for the page to load rather than being lost; register their handlers as the page starts.
 
@@ -189,7 +203,97 @@ The theme is `{ isDark, isHighContrast, colors }`, `colors` holding `background`
 
 - `rollrook-asset://harness/<claude|codex|agy>.png`: each code agent's mark, in its colors;
 - `rollrook-asset://icon/<name>.svg`: RollRook's interface icons (those of Lucide's it ships, by Lucide's names), drawn in `currentColor`;
-- `rollrook-asset://app-icon/<bundleId>.png`: an app's icon.
+- `rollrook-asset://app-icon/<bundleId>.png`: an app's icon;
+- `rollrook-asset://person/<id>.png`: the photo of a person in People, by the id `people.list` gives, to a plugin granted `people.read`; not found for a person without one.
+
+### Files as bytes
+
+`files.read` and `files.write` move text. `files.readBytes` and `files.writeBytes` move any bytes, base64 encoded, so a plugin can keep pictures and recordings in its data folder and read large files a piece at a time: `readBytes` gives at most 16 MB per call from `offset` (0 when left out), with the whole file's `size`, so a loop of calls reads a file of any size; `writeBytes` replaces the file, or adds to its end with `append: true`. `files.stat` tells whether a path exists, and its size and time, without reading it. A page that knows its RollRook has these sees `files.bytes` in `features`.
+
+### Calendar events
+
+`calendar.events({ start, end })` gives the events of every calendar on the Mac that overlap the span, as RollRook's calendar page shows them: `{ id, title, start, end, isAllDay, calendar, calendarColor, location, notes, url, organizer, attendees: [{ name, address, status }], isRecurring }`; times ISO 8601 with the Mac's offset, `calendarColor` `#rrggbb`, `status` one of `accepted`, `declined`, `tentative`, `pending`, `unknown`; at most 2000 events, a span of at most 366 days. Nothing is written. `calendar.openEvent({ id })` shows the calendar page at that event with it opened.
+
+## The plugin's browser
+
+A plugin granted `browser` can run Google Chrome as a browser of its own: the user's `/Applications/Google Chrome.app` started again as a separate instance, in the background, with a profile folder RollRook keeps for the plugin, so whatever is signed in there stays signed in, and nothing of the user's own Chrome (its windows, tabs, profile or cookies) is read or touched. RollRook drives it over the Chrome DevTools protocol on the loopback; the plugin never sees the protocol, only the calls below. A plugin may run several such browsers at once, each named by a `profile` (lowercase letters, digits and dashes, at most 40 characters; `default` when left out), each with its own folder. The browser:
+
+- shows a stand-in camera and microphone to every page: the camera shows a picture the plugin gives (a PNG in its data folder, scaled to fill 1280 × 720 and drawn as it is, so draw it the right way round), black until it does, and the microphone is silent; pages never reach the Mac's camera or microphone, and never ask for them;
+- plays no sound (`--mute-audio`), and keeps pages behind other windows running at full speed;
+- is left out of RollRook's mixer, though it shares Chrome's bundle id with the user's Chrome;
+- quits when the plugin is turned off or removed and when RollRook quits.
+
+A running instance of the profile's folder started without those flags (by hand, say) is refused rather than used.
+
+| Method | Params | Result |
+|---|---|---|
+| `browser.status` | `{ profile? }` | `{ isInstalled, isRunning }`; `isInstalled` false when Chrome is not in Applications |
+| `browser.launch` | `{ profile?, camera? }`: `camera` a PNG's path in the data folder | `{}`, once its pages can be opened; nothing more when it runs already |
+| `browser.setCamera` | `{ profile?, camera }` | `{}`: the picture pages get from the next time they start the camera |
+| `browser.stop` | `{ profile? }` | `{}`, once it has quit |
+| `browser.pages` | `{ profile? }` | `{ pages: [{ pageId, url, title }] }`, its open pages |
+| `browser.open` | `{ profile?, url, isBackground? }`: `url` http, https or `about:blank` | `{ pageId }`: a new window, behind the user's with `isBackground`, else in front with the browser brought forward |
+| `browser.navigate` | `{ pageId, url }` | `{}` |
+| `browser.close` | `{ pageId }` | `{}` |
+| `browser.focus` | `{ pageId }` | `{}`: the page's window in front, the browser brought forward |
+| `browser.bringForward` | `{ profile? }` | `{}`: the browser's windows in front of the user's |
+| `browser.evaluate` | `{ pageId, expression, timeout? }`, `timeout` in seconds (10 by default, at most 120) | `{ value }`: the expression's value in the page, a promise awaited, as JSON (`null` for what is not); `failed:` with the page's exception |
+| `browser.addScript` | `{ pageId, source }` | `{ scriptId }`: runs before the page's own scripts in every document the page loads from then on, in every frame of it and in its workers |
+| `browser.addBinding` | `{ pageId, name, record?, forward? }` | `{}`: below |
+| `browser.click` | `{ pageId, x, y }`, CSS pixels in the page's viewport | `{}`: a left click there, sent to that page alone, never to the Mac's pointer |
+| `browser.insertText` | `{ pageId, text }` | `{}`: types into the page's focused field |
+| `browser.screenshot` | `{ pageId, path, quality? }`: a JPEG at `path` in the data folder, `quality` 1–100 (60) | `{}` |
+| `browser.cookies` | `{ profile?, domains? }` | `{ cookies: [{ name, domain, isSession }] }`: the cookies' names and domains, never their values; read from the running browser, or, while it does not run, from the profile's folder (lasting cookies only); only those of `domains` and their subdomains when given |
+| `browser.deleteCookies` | `{ profile?, cookies: [{ name, domain }] }`, each by its name and exact domain | `{}`; `failed:` while it does not run |
+| `browser.clearCookies` | `{ profile?, domains }` | `{ count }`: every cookie of those domains and their subdomains deleted; `failed:` while it does not run |
+
+`pageId`s are the plugin's own: a page of another plugin's browser, or one that closed, is `invalid:`.
+
+**Bindings.** `browser.addBinding({ pageId, name })` defines a function `name` (letters, digits and underscores, a letter or underscore first) on the page's `window`, in every frame and worker of it, from the next document on: the page calls it with one string, a JSON object with a `type`. What it is called with goes where the binding says:
+
+- `forward`: the types sent on to the plugin as `browser.binding` events, `{ pageId, name, payload }`, the payload as parsed; `["*"]` for every type; none when left out.
+- `record`: `{ folder, files, otherFile?, chunks? }` keeps the calls in files under `folder` in the data folder, each as one line of JSON: a call whose type `files` maps (`{ "tiles": "dom.jsonl" }`) in that file, any other in `otherFile`, or nowhere without one. `chunks`, `{ types, field, keyField, folder, extension, format? }`, takes calls carrying data: `field` holds base64 bytes, which are appended to `<chunks.folder>/<key>.<extension>` under `folder`, `key` the call's `keyField` with every character but letters, digits, dashes and underscores made `_`; the call itself goes, without `field` and with `file` (that path, relative to `folder`), `offset` and `bytes` added, to the file `files` maps its type to. With `format: "s16le"` (16-bit little-endian samples) the chunk's `level`, its RMS from 0 to 1, is added too. A forwarded chunk is sent as recorded, never with its bytes.
+
+Files are kept open while the page is, and closed when it closes or the browser quits; read them after.
+
+**Events** go to every loaded view of the plugin:
+
+| Event | Payload |
+|---|---|
+| `browser.state` | `{ profile, isRunning }` as the browser starts or quits, the user's quitting it included |
+| `browser.page` | `{ profile, pageId, kind, url, title }`, `kind` `opened`, `changed` (its address or title) or `closed` |
+| `browser.console` | `{ pageId, level, text }`: the page's console messages (`log`, `info`, `warning`, `error`) and exceptions (`error`) |
+| `browser.binding` | `{ pageId, name, payload }`: a forwarded binding call |
+
+## Local models
+
+RollRook keeps models that run on the Mac, shared by every plugin: one folder of them, downloaded on demand from where their makers publish them and checked by their digests, each of a **kind**. The kind now is `speech-to-text` (Whisper, with a voice activity model); `llm` and others will come in the same shape, each with its own permission (`models:speech-to-text`, `models:llm`) and its own run method (`models.transcribe` now; `models.generate` to come, taking a `model`, a `jobId` and the kind's own input, reporting `models.progress` and stopped by `models.cancel`). A plugin sees and uses only the kinds it was granted. The user lists, downloads and deletes models in RollRook's Settings, under Models (`ui.openSettings({ pane: "models" })`), and picks a default per kind there.
+
+A model is `{ id, kind, title, size, memory, speed, accuracy, state, progress, error, isDefault }`: `size` the download's bytes; `memory` the bytes it needs while running; `speed` how many times faster than real time it runs, or `null`; `accuracy` the share of words it read right per language on RollRook's benchmark (`{ zh, en, mixed }`, each 0–1), or `null`; `state` `absent`, `downloading`, `ready` or `failed`; `progress` 0–1 while downloading, else `null`; `error` why the last download failed, else `null`; `isDefault` whether it is the user's default for its kind.
+
+**When models run.** In Low Power Mode, and on battery when the user chose so in Settings › Models, models do not run unless the user allows it there: a run is refused with `failed: paused:` and the reason, which the plugin can show as it is; `models.policy` says so beforehand, and the `models.policy` event when it changes. Nothing waits: run again once it is allowed. Engines start for a run and end after it, so a model takes no memory while idle.
+
+| Method | Params | Result |
+|---|---|---|
+| `models.list` | `{ kind? }` | `{ models }`, of the kinds granted |
+| `models.status` | `{ id }` | `{ model }` |
+| `models.policy` | `{ kind? }` | `{ isAllowed, reason, isLowPower, isOnBattery }`, `reason` `lowPower`, `battery` or `null` |
+| `models.download` | `{ id }` | `{ isStarted }`: RollRook asks the user first, naming the plugin and the size; false when they declined or it is there already |
+| `models.cancelDownload` | `{ id }` | `{}` |
+| `models.delete` | `{ id }` | `{ isDeleted }`: after asking the user; files another model still uses stay |
+| `models.transcribe` | `{ paths, model?, language?, prompt?, vad?, script?, jobId? }` | `{ model, results: [{ path, language, text, logProbability, confidence, segments: [{ start, end, text }] }] }` (`speech-to-text`) |
+| `models.detectSpeech` | `{ path, minSpeechMs?, minSilenceMs? }` | `{ spans: [{ start, end }] }`: where speech is, in seconds (`speech-to-text`) |
+| `models.cancel` | `{ jobId }` | `{}`: stops a run, which then fails with `failed: cancelled` |
+
+`models.transcribe` reads each of `paths` (files in the data folder: 16 kHz mono 16-bit WAV) with one model, loaded once for them all: `model` an id, or `default` (when left out) for the user's default for the kind, else the best one that is ready; `language` a code (`en`, `zh`…) or `auto` (when left out) to detect it per file; `prompt` text that sets the style (`以下是普通话的句子。` keeps Chinese punctuation); `vad` true to read only where speech is; `script: "simplified"` writes Chinese in simplified characters. Each result gives the language read, the text, the mean log probability and mean probability of its tokens (how sure it was), and its segments with their times in seconds; `model` is the id used. `jobId`, a string the plugin picks, names the run for `models.progress` and `models.cancel`. A run with no model ready fails with `failed: no model:`; one that takes longer than a minute plus 1.5 times the audio's length is stopped.
+
+`models.detectSpeech` runs the speech-to-text kind's voice activity model on one such file; speech shorter than `minSpeechMs` (200) is left out and silences shorter than `minSilenceMs` (250) do not split it.
+
+| Event | Payload |
+|---|---|
+| `models.changed` | `{ models }` when a model of a kind granted changes state, and about four times a second while one downloads |
+| `models.progress` | `{ jobId, done, total }` as a run reads its files |
+| `models.policy` | as `models.policy`'s result, when it changes |
 
 ## Linking a folder for development
 
