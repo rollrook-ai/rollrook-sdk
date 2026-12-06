@@ -16,4 +16,19 @@ export class PeopleApi {
         const record = Wire.record(await Bridge.call("people.list"), "people.list reply");
         return Wire.array(record, "people", "people.list reply").map((person: unknown) => Wire.person(person));
     }
+
+    /**
+     * Add someone to People, as the user does there. Needs `people.write`.
+     *
+     * @param name - their name
+     * @param list_addresses - the addresses their mail comes from
+     * @returns the new person's id
+     */
+    async add(name: string, list_addresses: readonly string[]): Promise<string> {
+        const record = Wire.record(await Bridge.call("people.add", {
+            name,
+            addresses: [...list_addresses],
+        }), "people.add reply");
+        return Wire.string(record, "id", "people.add reply");
+    }
 }

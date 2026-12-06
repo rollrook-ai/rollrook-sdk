@@ -7,15 +7,40 @@ import type {
     AudioTarget,
     AudioTrack,
     AudioTracksChange,
+    BindingOptions,
+    BrowserBindingCall,
+    BrowserConsoleMessage,
+    BrowserCookie,
+    BrowserPage,
+    BrowserPageChange,
+    BrowserPageKind,
+    BrowserStateChange,
+    BrowserStatus,
+    CalendarAttendee,
+    CalendarAttendeeStatus,
+    CalendarEvent,
     CalendarItem,
     CalendarMove,
     CalendarOpen,
     City,
     FetchResponse,
+    FileBytes,
     FileEntry,
+    FileStat,
     JsonObject,
     JsonValue,
+    LocalModel,
+    ModelKind,
+    ModelPolicy,
+    ModelPolicyReason,
+    ModelProgress,
+    ModelsChange,
+    ModelState,
     Person,
+    SpeechSpan,
+    Transcription,
+    TranscriptionRequest,
+    TranscriptionResult,
     PluginContext,
     PluginMessage,
     RavenAnswer,
@@ -630,6 +655,398 @@ export class Wire {
             start: Wire.optional_string(record, "start", "calendar.move"),
             end: Wire.optional_string(record, "end", "calendar.move"),
             due: Wire.optional_string(record, "due", "calendar.move"),
+        };
+    }
+
+    /** How many bytes `to_base64` turns into text at a time. */
+    static readonly BASE64_CHUNK_BYTES = 0x8000;
+
+    /**
+     * @param bytes - any bytes
+     * @returns them as base64, as the bridge carries bytes
+     */
+    static to_base64(bytes: Uint8Array): string {
+        const list_parts: string[] = [];
+        for (let offset = 0; offset < bytes.length; offset += Wire.BASE64_CHUNK_BYTES) {
+            const chunk = bytes.subarray(offset, offset + Wire.BASE64_CHUNK_BYTES);
+            list_parts.push(String.fromCharCode(...chunk));
+        }
+        return btoa(list_parts.join(""));
+    }
+
+    /**
+     * @param text - base64, as the bridge carries bytes
+     * @returns the bytes
+     * @throws FailedError when it is not base64
+     */
+    static from_base64(text: string): Uint8Array {
+        let binary: string;
+        try {
+            binary = atob(text);
+        } catch (err: unknown) {
+            throw new FailedError("malformed reply: not base64", undefined, { cause: err });
+        }
+        const bytes = new Uint8Array(binary.length);
+        for (let index = 0; index < binary.length; index += 1) {
+            bytes[index] = binary.charCodeAt(index);
+        }
+        return bytes;
+    }
+
+    /**
+     * @param raw - the reply to `files.readBytes`
+     * @returns the bytes and the whole file's size
+     */
+    static file_bytes(raw: unknown): FileBytes {
+        const record = Wire.record(raw, "files.readBytes reply");
+        return {
+            bytes: Wire.from_base64(Wire.string(record, "base64", "files.readBytes reply")),
+            size: Wire.number(record, "size", "files.readBytes reply"),
+        };
+    }
+
+    /**
+     * @param raw - the reply to `files.stat`
+     * @returns what it tells of the path
+     */
+    static file_stat(raw: unknown): FileStat {
+        const record = Wire.record(raw, "files.stat reply");
+        const what = "files.stat reply";
+        return {
+            exists: Wire.boolean(record, "exists", what),
+            is_directory: record["isDirectory"] === true,
+            size: typeof record["size"] === "number" ? record["size"] : 0,
+            modified_at: Wire.optional_string(record, "modifiedAt", what),
+        };
+    }
+
+    /** How a guest may have answered an invitation. */
+    static readonly LIST_ATTENDEE_STATUSES: readonly CalendarAttendeeStatus[] = ["accepted", "declined", "tentative", "pending", "unknown"];
+
+    /**
+     * @param raw - one event of `calendar.events`
+     * @returns the event
+     */
+    static calendar_event(raw: unknown): CalendarEvent {
+        const record = Wire.record(raw, "calendar event");
+        const what = "calendar event";
+        const text = (key: string): string => Wire.optional_string(record, key, what) ?? "";
+        const attendees = record["attendees"];
+        return {
+            id: Wire.string(record, "id", what),
+            title: text("title"),
+            start: Wire.string(record, "start", what),
+            end: Wire.string(record, "end", what),
+            is_all_day: record["isAllDay"] === true,
+            calendar: text("calendar"),
+            calendar_color: text("calendarColor"),
+            location: text("location"),
+            notes: text("notes"),
+            url: text("url"),
+            organizer: text("organizer"),
+            list_attendees: (Array.isArray(attendees) ? attendees : []).map((item: unknown) => Wire.calendar_attendee(item)),
+            is_recurring: record["isRecurring"] === true,
+        };
+    }
+
+    /**
+     * @param raw - one guest of a calendar event
+     * @returns the guest; a status RollRook adds later reads as `unknown`
+     */
+    static calendar_attendee(raw: unknown): CalendarAttendee {
+        const record = Wire.record(raw, "calendar attendee");
+        const status = Wire.LIST_ATTENDEE_STATUSES.find((allowed: CalendarAttendeeStatus) => allowed === record["status"]);
+        return {
+            name: Wire.optional_string(record, "name", "calendar attendee") ?? "",
+            address: Wire.optional_string(record, "address", "calendar attendee") ?? "",
+            status: status ?? "unknown",
+        };
+    }
+
+    /**
+     * @param raw - the reply to `browser.status`
+     * @returns whether the browser can run and runs
+     */
+    static browser_status(raw: unknown): BrowserStatus {
+        const record = Wire.record(raw, "browser.status reply");
+        return {
+            is_installed: Wire.boolean(record, "isInstalled", "browser.status reply"),
+            is_running: Wire.boolean(record, "isRunning", "browser.status reply"),
+        };
+    }
+
+    /**
+     * @param raw - one page of `browser.pages`
+     * @returns the page
+     */
+    static browser_page(raw: unknown): BrowserPage {
+        const record = Wire.record(raw, "browser page");
+        return {
+            page_id: Wire.string(record, "pageId", "browser page"),
+            url: Wire.optional_string(record, "url", "browser page") ?? "",
+            title: Wire.optional_string(record, "title", "browser page") ?? "",
+        };
+    }
+
+    /**
+     * @param raw - one cookie of `browser.cookies`
+     * @returns the cookie's name and domain
+     */
+    static browser_cookie(raw: unknown): BrowserCookie {
+        const record = Wire.record(raw, "browser cookie");
+        return {
+            name: Wire.string(record, "name", "browser cookie"),
+            domain: Wire.string(record, "domain", "browser cookie"),
+            is_session: record["isSession"] === true,
+        };
+    }
+
+    /**
+     * @param options - what to do with a binding's calls
+     * @returns `browser.addBinding`'s `record` and `forward` as the host takes them
+     */
+    static binding_options_to_wire(options: BindingOptions): JsonObject {
+        const map_wire: JsonObject = {};
+        const record = options.record;
+        if (record !== undefined) {
+            const map_record: JsonObject = {
+                folder: record.folder,
+                files: { ...record.map_files },
+            };
+            if (record.other_file !== undefined) {
+                map_record["otherFile"] = record.other_file;
+            }
+            const chunks = record.chunks;
+            if (chunks !== undefined) {
+                const map_chunks: JsonObject = {
+                    types: [...chunks.list_types],
+                    field: chunks.field,
+                    keyField: chunks.key_field,
+                    folder: chunks.folder,
+                    extension: chunks.extension,
+                };
+                if (chunks.format !== undefined) {
+                    map_chunks["format"] = chunks.format;
+                }
+                map_record["chunks"] = map_chunks;
+            }
+            map_wire["record"] = map_record;
+        }
+        if (options.list_forward !== undefined) {
+            map_wire["forward"] = [...options.list_forward];
+        }
+        return map_wire;
+    }
+
+    /**
+     * @param raw - the `browser.state` payload
+     * @returns the change
+     */
+    static browser_state(raw: unknown): BrowserStateChange {
+        const record = Wire.record(raw, "browser.state");
+        return {
+            profile: Wire.string(record, "profile", "browser.state"),
+            is_running: Wire.boolean(record, "isRunning", "browser.state"),
+        };
+    }
+
+    /** What may happen to a page. */
+    static readonly LIST_PAGE_KINDS: readonly BrowserPageKind[] = ["opened", "changed", "closed"];
+
+    /**
+     * @param raw - the `browser.page` payload
+     * @returns the change
+     */
+    static browser_page_change(raw: unknown): BrowserPageChange {
+        const record = Wire.record(raw, "browser.page");
+        return {
+            ...Wire.browser_page(record),
+            profile: Wire.string(record, "profile", "browser.page"),
+            kind: Wire.one_of(record, "kind", Wire.LIST_PAGE_KINDS),
+        };
+    }
+
+    /**
+     * @param raw - the `browser.console` payload
+     * @returns the message
+     */
+    static browser_console(raw: unknown): BrowserConsoleMessage {
+        const record = Wire.record(raw, "browser.console");
+        return {
+            page_id: Wire.string(record, "pageId", "browser.console"),
+            level: Wire.optional_string(record, "level", "browser.console") ?? "log",
+            text: Wire.optional_string(record, "text", "browser.console") ?? "",
+        };
+    }
+
+    /**
+     * @param raw - the `browser.binding` payload
+     * @returns the forwarded call
+     */
+    static browser_binding(raw: unknown): BrowserBindingCall {
+        const record = Wire.record(raw, "browser.binding");
+        const payload = record["payload"];
+        return {
+            page_id: Wire.string(record, "pageId", "browser.binding"),
+            name: Wire.string(record, "name", "browser.binding"),
+            payload: payload !== undefined && Wire.is_json(payload) ? payload : null,
+        };
+    }
+
+    /** The kinds of local models this SDK knows. */
+    static readonly LIST_MODEL_KINDS: readonly ModelKind[] = ["speech-to-text"];
+
+    /** Where a model may stand. */
+    static readonly LIST_MODEL_STATES: readonly ModelState[] = ["absent", "downloading", "ready", "failed"];
+
+    /** Why models may not run. */
+    static readonly LIST_POLICY_REASONS: readonly ModelPolicyReason[] = ["lowPower", "battery"];
+
+    /**
+     * @param raw - one model of `models.list`, `models.status` or `models.changed`
+     * @returns the model
+     */
+    static local_model(raw: unknown): LocalModel {
+        const record = Wire.record(raw, "model");
+        const what = "model";
+        const accuracy = record["accuracy"];
+        const number_or_undefined = (key: string): number | undefined => {
+            const value = record[key];
+            return typeof value === "number" && Number.isFinite(value) ? value : undefined;
+        };
+        return {
+            id: Wire.string(record, "id", what),
+            kind: Wire.one_of(record, "kind", Wire.LIST_MODEL_KINDS),
+            title: Wire.string(record, "title", what),
+            size: Wire.number(record, "size", what),
+            memory: number_or_undefined("memory") ?? 0,
+            speed: number_or_undefined("speed"),
+            accuracy: Wire.is_record(accuracy)
+                ? {
+                    zh: Wire.number(accuracy, "zh", "model accuracy"),
+                    en: Wire.number(accuracy, "en", "model accuracy"),
+                    mixed: Wire.number(accuracy, "mixed", "model accuracy"),
+                }
+                : undefined,
+            state: Wire.one_of(record, "state", Wire.LIST_MODEL_STATES),
+            progress: number_or_undefined("progress"),
+            error: Wire.optional_string(record, "error", what),
+            is_default: record["isDefault"] === true,
+        };
+    }
+
+    /**
+     * @param raw - a reply or payload holding `models`
+     * @returns the models
+     */
+    static local_models(raw: unknown): ModelsChange {
+        const record = Wire.record(raw, "models");
+        return {
+            list_models: Wire.array(record, "models", "models").map((item: unknown) => Wire.local_model(item)),
+        };
+    }
+
+    /**
+     * @param raw - the reply to `models.policy` or its event's payload
+     * @returns whether models may run now
+     */
+    static model_policy(raw: unknown): ModelPolicy {
+        const record = Wire.record(raw, "models.policy");
+        const reason = Wire.LIST_POLICY_REASONS.find((allowed: ModelPolicyReason) => allowed === record["reason"]);
+        return {
+            is_allowed: Wire.boolean(record, "isAllowed", "models.policy"),
+            reason,
+            is_low_power: record["isLowPower"] === true,
+            is_on_battery: record["isOnBattery"] === true,
+        };
+    }
+
+    /**
+     * @param request - a transcription run
+     * @returns it as `models.transcribe` takes it
+     */
+    static transcription_request_to_wire(request: TranscriptionRequest): JsonObject {
+        const map_wire: JsonObject = { paths: [...request.list_paths] };
+        if (request.model !== undefined) {
+            map_wire["model"] = request.model;
+        }
+        if (request.language !== undefined) {
+            map_wire["language"] = request.language;
+        }
+        if (request.prompt !== undefined) {
+            map_wire["prompt"] = request.prompt;
+        }
+        if (request.vad !== undefined) {
+            map_wire["vad"] = request.vad;
+        }
+        if (request.script !== undefined) {
+            map_wire["script"] = request.script;
+        }
+        if (request.job_id !== undefined) {
+            map_wire["jobId"] = request.job_id;
+        }
+        return map_wire;
+    }
+
+    /**
+     * @param raw - the reply to `models.transcribe`
+     * @returns the model used and each file's reading
+     */
+    static transcription(raw: unknown): Transcription {
+        const record = Wire.record(raw, "models.transcribe reply");
+        return {
+            model: Wire.optional_string(record, "model", "models.transcribe reply") ?? "",
+            list_results: Wire.array(record, "results", "models.transcribe reply").map((item: unknown) => Wire.transcription_result(item)),
+        };
+    }
+
+    /**
+     * @param raw - one file's reading
+     * @returns the reading
+     */
+    static transcription_result(raw: unknown): TranscriptionResult {
+        const record = Wire.record(raw, "transcription result");
+        const what = "transcription result";
+        const segments = record["segments"];
+        return {
+            path: Wire.string(record, "path", what),
+            language: Wire.optional_string(record, "language", what),
+            text: Wire.optional_string(record, "text", what) ?? "",
+            log_probability: Wire.number(record, "logProbability", what),
+            confidence: Wire.number(record, "confidence", what),
+            list_segments: (Array.isArray(segments) ? segments : []).map((item: unknown) => {
+                const segment = Wire.record(item, "transcription segment");
+                return {
+                    start: Wire.number(segment, "start", "transcription segment"),
+                    end: Wire.number(segment, "end", "transcription segment"),
+                    text: Wire.optional_string(segment, "text", "transcription segment") ?? "",
+                };
+            }),
+        };
+    }
+
+    /**
+     * @param raw - one span of `models.detectSpeech`
+     * @returns the span, in seconds
+     */
+    static speech_span(raw: unknown): SpeechSpan {
+        const record = Wire.record(raw, "speech span");
+        return {
+            start: Wire.number(record, "start", "speech span"),
+            end: Wire.number(record, "end", "speech span"),
+        };
+    }
+
+    /**
+     * @param raw - the `models.progress` payload
+     * @returns how far the run has read
+     */
+    static model_progress(raw: unknown): ModelProgress {
+        const record = Wire.record(raw, "models.progress");
+        return {
+            job_id: Wire.string(record, "jobId", "models.progress"),
+            done: Wire.number(record, "done", "models.progress"),
+            total: Wire.number(record, "total", "models.progress"),
         };
     }
 }

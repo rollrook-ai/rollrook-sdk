@@ -1,10 +1,11 @@
 import { Bridge } from "./bridge.js";
 import { InvalidParamsError } from "./errors.js";
-import type { CalendarItem } from "./types.js";
+import type { CalendarEvent, CalendarItem } from "./types.js";
 import { Wire } from "./wire.js";
 
 /**
- * The plugin's items in RollRook's calendar. The manifest declares
+ * The calendars on the Mac (`calendar.read`: `events`, `open_event`), and
+ * the plugin's items in RollRook's calendar. The manifest declares
  * `contributes.calendar`; each publish replaces every item the plugin showed
  * before. A click on an item arrives as `calendar.open` in the plugin's first
  * dock view (else its first sidebar view, else its background view), which
@@ -51,6 +52,35 @@ export class CalendarApi {
         await Bridge.call("calendar.publish", {
             items: list_items.map((item: CalendarItem) => Wire.calendar_item_to_wire(item)),
         });
+    }
+
+    /**
+     * The events of every calendar on the Mac that overlap a span, by start.
+     * Needs `calendar.read`.
+     *
+     * @param start - the span's start, a date or ISO 8601
+     * @param end - the span's end, at most 366 days after its start
+     * @returns the events, at most 2000
+     */
+    async events(start: Date | string, end: Date | string): Promise<CalendarEvent[]> {
+        const record = Wire.record(await Bridge.call("calendar.events", {
+            start: CalendarApi.iso(start),
+            end: CalendarApi.iso(end),
+        }), "calendar.events reply");
+        return Wire.array(record, "events", "calendar.events reply").map((event: unknown) => Wire.calendar_event(event));
+    }
+
+    /**
+     * Show RollRook's calendar page at an event, opened. Needs `calendar.read`.
+     *
+     * @param id - the event's id, from `events`
+     */
+    async open_event(id: string): Promise<void> {
+        await Bridge.call("calendar.openEvent", { id });
+    }
+
+    private static iso(time: Date | string): string {
+        return time instanceof Date ? time.toISOString() : time;
     }
 
     /**

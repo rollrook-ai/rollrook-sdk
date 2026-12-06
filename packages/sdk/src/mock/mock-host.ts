@@ -9,6 +9,8 @@ import { StorageApi } from "../storage.js";
 import { ThemeApi } from "../theme.js";
 import type { CalendarItem, CalendarMove, JsonObject, JsonValue, RavenAnswer, ToolPhase, ViewSlot } from "../types.js";
 import { Wire } from "../wire.js";
+import { MockBrowser } from "./mock-browser.js";
+import { MockModels } from "./mock-models.js";
 import { MockSamples } from "./samples.js";
 import { MockToolbar } from "./toolbar.js";
 
@@ -122,6 +124,15 @@ export class MockHost {
     /** The largest a popover or settings view may be. */
     static readonly VIEW_MAX_SIZE = 800;
 
+    /** The prefix of a local model kind's permission. */
+    static readonly MODELS_PREFIX = "models:";
+
+    /** The prefix of a file's text that holds bytes, base64, rather than text. */
+    static readonly BYTES_MARKER = "\u0000rollrook-bytes:";
+
+    /** The most bytes one `files.readBytes` gives. */
+    static readonly READ_MAX_BYTES = 16 * 1024 * 1024;
+
     private static installed: MockHost | undefined = undefined;
 
     private readonly plugin_id: string;
@@ -139,6 +150,9 @@ export class MockHost {
     private readonly toolbar: MockToolbar | undefined;
     private readonly channel: BroadcastChannel | undefined;
     private readonly list_tracks: JsonObject[];
+    private readonly browser: MockBrowser;
+    private readonly models: MockModels;
+    private readonly list_added_people: JsonObject[] = [];
     private readonly on_window_message = (event: MessageEvent): void => this.receive_window_message(event);
     private popover: HTMLElement | undefined = undefined;
     private meter_timer: ReturnType<typeof setInterval> | undefined = undefined;
@@ -168,6 +182,12 @@ export class MockHost {
         this.is_dark = options.is_dark ?? MockHost.stored_flag(MockHost.THEME_KEY, "dark") ?? MockHost.prefers_dark();
         this.is_high_contrast = options.is_high_contrast ?? MockHost.stored_flag(MockHost.CONTRAST_KEY, "on") ?? false;
         this.list_tracks = this.sample_tracks();
+        this.browser = new MockBrowser((name: string, payload: JsonValue) => this.emit(name, payload));
+        this.models = new MockModels(
+            (name: string, payload: JsonValue) => this.emit(name, payload),
+            (action: () => void, delay_ms: number) => this.later(action, delay_ms),
+            (kind: string) => this.set_permissions === undefined || this.set_permissions.has(`${MockHost.MODELS_PREFIX}${kind}`),
+        );
         this.channel = typeof BroadcastChannel === "function"
             ? new BroadcastChannel(`${MockHost.STORAGE_PREFIX}/${this.plugin_id}`)
             : undefined;
@@ -423,6 +443,12 @@ export class MockHost {
                 return this.files_list(params);
             case "files.delete":
                 return this.files_delete(params);
+            case "files.readBytes":
+                return this.files_read_bytes(params);
+            case "files.writeBytes":
+                return this.files_write_bytes(params);
+            case "files.stat":
+                return this.files_stat(params);
             case "settings.get":
                 return { values: this.setting_values() };
             case "settings.set":
@@ -497,12 +523,26 @@ export class MockHost {
                 this.toolbar?.toast("RollRook would show the tab's video in the sidebar");
                 return {};
             case "people.list":
-                return { people: MockSamples.LIST_PEOPLE };
+                return { people: [...MockSamples.LIST_PEOPLE, ...this.list_added_people] };
+            case "people.add":
+                return this.add_person(params);
             case "net.fetch":
                 return this.net_fetch(params);
             case "calendar.publish":
                 return this.calendar_publish(params);
+            case "calendar.events":
+                return this.calendar_events(params);
+            case "calendar.openEvent":
+                MockHost.string_param(params, "id");
+                this.toolbar?.toast("RollRook would show this event on its calendar");
+                return {};
             default:
+                if (method.startsWith("browser.")) {
+                    return this.browser.handle(method, params);
+                }
+                if (method.startsWith("models.")) {
+                    return this.models.handle(method, params);
+                }
                 throw new Error(`unknown: no method ${method}`);
         }
     }
@@ -643,8 +683,12 @@ export class MockHost {
             slot: this.view.slot,
             instanceId: this.instance_id,
             theme: this.theme(),
+            features: [...MockHost.LIST_FEATURES],
         };
     }
+
+    /** What the mock, as the RollRook it stands for, can do beyond protocol 1's first calls. */
+    static readonly LIST_FEATURES = ["raven.pictures", "files.bytes", "browser", "models", "calendar.events", "people.add"];
 
     private change_theme(): void {
         this.publish_theme();
@@ -719,8 +763,17 @@ export class MockHost {
             audio: "audio",
             video: "video",
             people: "people.read",
+            browser: "browser",
         };
-        const needed = map_needed[method.split(".")[0] ?? ""];
+        const map_method_needed: Record<string, string> = {
+            "people.add": "people.write",
+            "calendar.events": "calendar.read",
+            "calendar.openEvent": "calendar.read",
+        };
+        if (method.startsWith("models.")) {
+            this.check_models_permission(method, params);
+        }
+        const needed = map_method_needed[method] ?? map_needed[method.split(".")[0] ?? ""];
         if (needed !== undefined && !this.set_permissions.has(needed)) {
             throw new Error(`permission: ${method} needs the ${needed} permission`);
         }
@@ -730,6 +783,109 @@ export class MockHost {
                 throw new Error(`permission: net.fetch to ${host} needs the net:${host} permission`);
             }
         }
+    }
+
+    private check_models_permission(method: string, params: Record<string, unknown>): void {
+        const set_permissions = this.set_permissions;
+        if (set_permissions === undefined) {
+            return;
+        }
+        const kind = this.models.kind_of(method, params);
+        if (kind !== undefined) {
+            if (!set_permissions.has(`${MockHost.MODELS_PREFIX}${kind}`)) {
+                throw new Error(`permission: ${method} needs the ${MockHost.MODELS_PREFIX}${kind} permission`);
+            }
+            return;
+        }
+        if (![...set_permissions].some((permission: string) => permission.startsWith(MockHost.MODELS_PREFIX))) {
+            throw new Error(`permission: ${method} needs a ${MockHost.MODELS_PREFIX}<kind> permission`);
+        }
+    }
+
+    private add_person(params: Record<string, unknown>): JsonValue {
+        const name = MockHost.string_param(params, "name").trim();
+        if (name === "") {
+            throw new Error("invalid: the name is empty");
+        }
+        const addresses = params["addresses"];
+        if (!Array.isArray(addresses) || !addresses.every((address: unknown) => typeof address === "string")) {
+            throw new Error("invalid: addresses must be an array of strings");
+        }
+        const id = `added-${this.list_added_people.length + 1}`;
+        this.list_added_people.push({ id, name, addresses: [...addresses] });
+        return { id };
+    }
+
+    private calendar_events(params: Record<string, unknown>): JsonValue {
+        const start = new Date(MockHost.string_param(params, "start"));
+        const end = new Date(MockHost.string_param(params, "end"));
+        if (Number.isNaN(start.getTime()) || Number.isNaN(end.getTime()) || end < start) {
+            throw new Error("invalid: start and end are ISO 8601 times, end not before start");
+        }
+        const list_events = MockSamples.calendar_events(new Date()).filter((event: JsonObject) => {
+            const event_start = new Date(String(event["start"]));
+            const event_end = new Date(String(event["end"]));
+            return event_end > start && event_start < end;
+        });
+        return { events: list_events };
+    }
+
+    private files_read_bytes(params: Record<string, unknown>): JsonValue {
+        const path = MockHost.path_param(params, false);
+        const stored = localStorage.getItem(this.files_key(path));
+        if (stored === null) {
+            throw new Error(`failed: no file ${path}`);
+        }
+        const bytes = MockHost.bytes_of(stored);
+        const offset = typeof params["offset"] === "number" ? Math.max(0, Math.floor(params["offset"])) : 0;
+        const length = typeof params["length"] === "number"
+            ? Math.min(MockHost.READ_MAX_BYTES, Math.max(0, Math.floor(params["length"])))
+            : MockHost.READ_MAX_BYTES;
+        return {
+            base64: Wire.to_base64(bytes.subarray(offset, offset + length)),
+            size: bytes.length,
+        };
+    }
+
+    private files_write_bytes(params: Record<string, unknown>): JsonValue {
+        const path = MockHost.path_param(params, false);
+        if (this.list_paths_under(path).length > 0) {
+            throw new Error(`failed: ${path} cannot be written: it is a folder`);
+        }
+        let bytes: Uint8Array;
+        try {
+            bytes = Wire.from_base64(MockHost.string_param(params, "base64"));
+        } catch (err: unknown) {
+            throw new Error("invalid: base64 is not base64", { cause: err });
+        }
+        if (params["append"] === true) {
+            const stored = localStorage.getItem(this.files_key(path));
+            const before = stored === null ? new Uint8Array(0) : MockHost.bytes_of(stored);
+            const joined = new Uint8Array(before.length + bytes.length);
+            joined.set(before, 0);
+            joined.set(bytes, before.length);
+            bytes = joined;
+        }
+        localStorage.setItem(this.files_key(path), MockHost.BYTES_MARKER + Wire.to_base64(bytes));
+        return { size: bytes.length };
+    }
+
+    private files_stat(params: Record<string, unknown>): JsonValue {
+        const path = MockHost.path_param(params, true);
+        const stored = path === "" ? null : localStorage.getItem(this.files_key(path));
+        if (stored !== null) {
+            return { exists: true, isDirectory: false, size: MockHost.bytes_of(stored).length, modifiedAt: new Date().toISOString() };
+        }
+        if (path === "" || this.list_paths_under(path).length > 0) {
+            return { exists: true, isDirectory: true, size: 0, modifiedAt: new Date().toISOString() };
+        }
+        return { exists: false, isDirectory: false, size: 0, modifiedAt: null };
+    }
+
+    private static bytes_of(stored: string): Uint8Array {
+        return stored.startsWith(MockHost.BYTES_MARKER)
+            ? Wire.from_base64(stored.slice(MockHost.BYTES_MARKER.length))
+            : new TextEncoder().encode(stored);
     }
 
     private may_fetch(host: string): boolean {
@@ -800,11 +956,13 @@ export class MockHost {
 
     private files_read(params: Record<string, unknown>): JsonValue {
         const path = MockHost.path_param(params, false);
-        const text = localStorage.getItem(this.files_key(path));
-        if (text === null) {
+        const stored = localStorage.getItem(this.files_key(path));
+        if (stored === null) {
             throw new Error(`failed: no file ${path}`);
         }
-        return { text };
+        return {
+            text: stored.startsWith(MockHost.BYTES_MARKER) ? new TextDecoder().decode(MockHost.bytes_of(stored)) : stored,
+        };
     }
 
     private files_write(params: Record<string, unknown>): JsonValue {
@@ -835,11 +993,11 @@ export class MockHost {
                     size: 0,
                 });
             } else {
-                const text = localStorage.getItem(this.files_key(file_path)) ?? "";
+                const stored = localStorage.getItem(this.files_key(file_path)) ?? "";
                 map_entries.set(rest, {
                     name: rest,
                     isDirectory: false,
-                    size: new TextEncoder().encode(text).length,
+                    size: MockHost.bytes_of(stored).length,
                 });
             }
         }
@@ -1030,13 +1188,19 @@ export class MockHost {
 
     private open_settings(params: Record<string, unknown>): JsonValue {
         const pane = params["pane"];
-        if (pane !== "plugin" && pane !== "codeAgents") {
-            throw new Error("invalid: pane is plugin or codeAgents");
+        const map_messages: Record<string, string> = {
+            plugin: "RollRook would open this plugin's settings",
+            codeAgents: "RollRook would open the code agent accounts",
+            models: "RollRook would open its local models in Settings",
+        };
+        const message = typeof pane === "string" ? map_messages[pane] : undefined;
+        if (message === undefined) {
+            throw new Error("invalid: pane is plugin, codeAgents or models");
         }
         if (pane === "plugin" && window.parent === window && this.open_settings_view()) {
             return {};
         }
-        this.toolbar?.toast(pane === "plugin" ? "RollRook would open this plugin's settings" : "RollRook would open the code agent accounts");
+        this.toolbar?.toast(message);
         return {};
     }
 

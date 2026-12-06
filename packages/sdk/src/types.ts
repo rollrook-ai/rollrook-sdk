@@ -178,8 +178,8 @@ export interface PluginMessage {
     message: JsonValue;
 }
 
-/** The pane `ui.open_settings` opens: the plugin's own settings or the code agent accounts. */
-export type SettingsPane = "plugin" | "code_agents";
+/** The pane `ui.open_settings` opens: the plugin's own settings, the code agent accounts or RollRook's local models. */
+export type SettingsPane = "plugin" | "code_agents" | "models";
 
 /** A source of sound the mixer controls: an app or a Chrome tab. */
 export type AudioTarget =
@@ -337,6 +337,246 @@ export interface ViewOpen {
     state: JsonValue;
 }
 
+/** What `files.stat` tells about a path in the data folder. */
+export interface FileStat {
+    exists: boolean;
+    is_directory: boolean;
+    /** Size in bytes; 0 for a folder or a path that does not exist. */
+    size: number;
+    /** When it last changed, ISO 8601, or undefined when it does not exist. */
+    modified_at: string | undefined;
+}
+
+/** A piece of a file `files.read_bytes` read. */
+export interface FileBytes {
+    bytes: Uint8Array;
+    /** The whole file's size, so a loop of reads knows when it is done. */
+    size: number;
+}
+
+/** How a guest answered a calendar event's invitation. */
+export type CalendarAttendeeStatus = "accepted" | "declined" | "tentative" | "pending" | "unknown";
+
+/** A guest of a calendar event. */
+export interface CalendarAttendee {
+    name: string;
+    address: string;
+    status: CalendarAttendeeStatus;
+}
+
+/** An event of a calendar on the Mac, as `calendar.events` gives it; times ISO 8601 with the Mac's offset. */
+export interface CalendarEvent {
+    id: string;
+    title: string;
+    start: string;
+    end: string;
+    is_all_day: boolean;
+    /** The calendar's name. */
+    calendar: string;
+    /** The calendar's color as `#rrggbb`. */
+    calendar_color: string;
+    location: string;
+    notes: string;
+    url: string;
+    organizer: string;
+    list_attendees: CalendarAttendee[];
+    is_recurring: boolean;
+}
+
+/** Whether the plugin's browser can run and runs. */
+export interface BrowserStatus {
+    /** False when Google Chrome is not in Applications. */
+    is_installed: boolean;
+    is_running: boolean;
+}
+
+/** A page open in the plugin's browser. */
+export interface BrowserPage {
+    page_id: string;
+    url: string;
+    title: string;
+}
+
+/** A cookie of the plugin's browser: its name and domain, never its value. */
+export interface BrowserCookie {
+    name: string;
+    domain: string;
+    /** Whether it lasts only while the browser runs. */
+    is_session: boolean;
+}
+
+/** Where a binding's calls that carry data go: bytes appended to a file per key. */
+export interface BindingChunks {
+    /** The call types that carry data. */
+    list_types: string[];
+    /** The field holding the base64 bytes. */
+    field: string;
+    /** The field naming the file the bytes are appended to. */
+    key_field: string;
+    /** The folder of those files, under the record's folder. */
+    folder: string;
+    /** The files' extension, without the dot. */
+    extension: string;
+    /** `s16le` for 16-bit little-endian samples, whose RMS `level` RollRook adds. */
+    format?: "s16le";
+}
+
+/** How RollRook keeps a binding's calls in the plugin's data folder, one JSON line each. */
+export interface BindingRecord {
+    /** The folder, in the data folder. */
+    folder: string;
+    /** The file each call type goes to, by type. */
+    map_files: Record<string, string>;
+    /** The file every other type goes to; nowhere when left out. */
+    other_file?: string;
+    chunks?: BindingChunks;
+}
+
+/** What `browser.add_binding` does with the binding's calls. */
+export interface BindingOptions {
+    record?: BindingRecord;
+    /** The call types sent on as `browser.binding` events; `["*"]` for all. */
+    list_forward?: string[];
+}
+
+/** The `browser.state` event: the plugin's browser started or quit. */
+export interface BrowserStateChange {
+    profile: string;
+    is_running: boolean;
+}
+
+/** What happened to a page: `browser.page`'s `kind`. */
+export type BrowserPageKind = "opened" | "changed" | "closed";
+
+/** The `browser.page` event. */
+export interface BrowserPageChange extends BrowserPage {
+    profile: string;
+    kind: BrowserPageKind;
+}
+
+/** The `browser.console` event: a page's console message or exception. */
+export interface BrowserConsoleMessage {
+    page_id: string;
+    /** `log`, `info`, `warning` or `error`. */
+    level: string;
+    text: string;
+}
+
+/** The `browser.binding` event: a binding call the binding forwards. */
+export interface BrowserBindingCall {
+    page_id: string;
+    name: string;
+    payload: JsonValue;
+}
+
+/** The kinds of local models RollRook keeps; more will come. */
+export type ModelKind = "speech-to-text";
+
+/** Where a local model stands. */
+export type ModelState = "absent" | "downloading" | "ready" | "failed";
+
+/** The share of words a speech model read right per language, each 0 to 1. */
+export interface ModelAccuracy {
+    zh: number;
+    en: number;
+    mixed: number;
+}
+
+/** A model RollRook keeps on the Mac, shared by every plugin. */
+export interface LocalModel {
+    id: string;
+    kind: ModelKind;
+    title: string;
+    /** The download's size in bytes. */
+    size: number;
+    /** The memory it needs while running, in bytes. */
+    memory: number;
+    /** How many times faster than real time it runs, or undefined. */
+    speed: number | undefined;
+    accuracy: ModelAccuracy | undefined;
+    state: ModelState;
+    /** 0 to 1 while downloading, else undefined. */
+    progress: number | undefined;
+    /** Why the last download failed, else undefined. */
+    error: string | undefined;
+    /** Whether it is the user's default for its kind. */
+    is_default: boolean;
+}
+
+/** Why models may not run now. */
+export type ModelPolicyReason = "lowPower" | "battery";
+
+/** Whether local models may run now: `models.policy` and its event. */
+export interface ModelPolicy {
+    is_allowed: boolean;
+    /** Why not, or undefined while they may run. */
+    reason: ModelPolicyReason | undefined;
+    is_low_power: boolean;
+    is_on_battery: boolean;
+}
+
+/** A transcription run: files in the data folder, 16 kHz mono 16-bit WAV, read with one model. */
+export interface TranscriptionRequest {
+    list_paths: string[];
+    /** A model's id, or `default` (when left out) for the user's default. */
+    model?: string;
+    /** A language code, or `auto` (when left out) to detect it per file. */
+    language?: string;
+    /** Text that sets the style, such as punctuation. */
+    prompt?: string;
+    /** Read only where speech is. */
+    vad?: boolean;
+    /** `simplified` writes Chinese in simplified characters. */
+    script?: "simplified";
+    /** Names the run for `models.progress` and `models.cancel`. */
+    job_id?: string;
+}
+
+/** A piece of a transcription, times in seconds. */
+export interface TranscriptionSegment {
+    start: number;
+    end: number;
+    text: string;
+}
+
+/** One file's transcription. */
+export interface TranscriptionResult {
+    path: string;
+    /** The language read, or undefined when it did not say. */
+    language: string | undefined;
+    text: string;
+    /** The mean log probability of its tokens. */
+    log_probability: number;
+    /** The mean probability of its tokens. */
+    confidence: number;
+    list_segments: TranscriptionSegment[];
+}
+
+/** What `models.transcribe` gives back. */
+export interface Transcription {
+    /** The id of the model used. */
+    model: string;
+    list_results: TranscriptionResult[];
+}
+
+/** A stretch of speech, in seconds. */
+export interface SpeechSpan {
+    start: number;
+    end: number;
+}
+
+/** The `models.changed` event. */
+export interface ModelsChange {
+    list_models: LocalModel[];
+}
+
+/** The `models.progress` event: how far a run has read. */
+export interface ModelProgress {
+    job_id: string;
+    done: number;
+    total: number;
+}
+
 /** The events RollRook delivers, by name, with their payloads. */
 export interface EventMap {
     "theme": Theme;
@@ -350,6 +590,13 @@ export interface EventMap {
     "calendar.open": CalendarOpen;
     "calendar.move": CalendarMove;
     "view.open": ViewOpen;
+    "browser.state": BrowserStateChange;
+    "browser.page": BrowserPageChange;
+    "browser.console": BrowserConsoleMessage;
+    "browser.binding": BrowserBindingCall;
+    "models.changed": ModelsChange;
+    "models.progress": ModelProgress;
+    "models.policy": ModelPolicy;
 }
 
 /** The name of an event RollRook delivers. */

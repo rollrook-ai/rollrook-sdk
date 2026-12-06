@@ -8,6 +8,7 @@ export class UiApi {
     static readonly map_pane_names: Record<SettingsPane, string> = {
         plugin: "plugin",
         code_agents: "codeAgents",
+        models: "models",
     };
 
     /**
@@ -112,7 +113,7 @@ export class UiApi {
     /**
      * Open RollRook's Settings.
      *
-     * @param pane - the plugin's own settings (its declared settings and its settings view), or the code agent accounts
+     * @param pane - the plugin's own settings (its declared settings and its settings view), the code agent accounts, or RollRook's local models
      */
     async open_settings(pane: SettingsPane): Promise<void> {
         await Bridge.call("ui.openSettings", { pane: UiApi.map_pane_names[pane] });

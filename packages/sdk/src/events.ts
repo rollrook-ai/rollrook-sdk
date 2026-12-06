@@ -25,6 +25,13 @@ export class Events {
         "calendar.open": (raw: unknown) => Wire.calendar_open(raw),
         "calendar.move": (raw: unknown) => Wire.calendar_move(raw),
         "view.open": (raw: unknown) => Wire.view_open(raw),
+        "browser.state": (raw: unknown) => Wire.browser_state(raw),
+        "browser.page": (raw: unknown) => Wire.browser_page_change(raw),
+        "browser.console": (raw: unknown) => Wire.browser_console(raw),
+        "browser.binding": (raw: unknown) => Wire.browser_binding(raw),
+        "models.changed": (raw: unknown) => Wire.local_models(raw),
+        "models.progress": (raw: unknown) => Wire.model_progress(raw),
+        "models.policy": (raw: unknown) => Wire.model_policy(raw),
     };
 
     private readonly map_listeners = new Map<string, Set<(raw: unknown) => void>>();

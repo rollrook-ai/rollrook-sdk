@@ -89,6 +89,75 @@ export class MockSamples {
         },
     ];
 
+    /**
+     * The events `calendar.events` returns, around a day: a Meet call this
+     * afternoon, a Zoom call tomorrow morning and an all-day event.
+     *
+     * @param now - the moment the events are placed around
+     * @returns the events, in wire form, by start
+     */
+    static calendar_events(now: Date): JsonObject[] {
+        const at = (day_offset: number, hour: number, minute = 0): string => {
+            const date = new Date(now.getFullYear(), now.getMonth(), now.getDate() + day_offset, hour, minute);
+            return date.toISOString();
+        };
+        const attendee = (name: string, address: string, status: string): JsonObject => ({ name, address, status });
+        return [
+            {
+                id: "mock-event-1",
+                title: "Launch review",
+                start: at(0, 15),
+                end: at(0, 15, 45),
+                isAllDay: false,
+                calendar: "Work",
+                calendarColor: "#3b78e7",
+                location: "",
+                notes: "Join with Google Meet: https://meet.google.com/abc-defg-hij",
+                url: "https://meet.google.com/abc-defg-hij",
+                organizer: "alex.chen@example.com",
+                attendees: [
+                    attendee("Alex Chen", "alex.chen@example.com", "accepted"),
+                    attendee("Mei Lin", "mei@example.org", "tentative"),
+                    attendee("Jordan Price", "jordan@example.net", "pending"),
+                ],
+                isRecurring: false,
+            },
+            {
+                id: "mock-event-2",
+                title: "Design sync",
+                start: at(1, 10),
+                end: at(1, 10, 30),
+                isAllDay: false,
+                calendar: "Work",
+                calendarColor: "#3b78e7",
+                location: "https://example.zoom.us/j/1234567890",
+                notes: "Zoom meeting https://example.zoom.us/j/1234567890?pwd=abc",
+                url: "",
+                organizer: "priya.nair@example.net",
+                attendees: [
+                    attendee("Priya Nair", "priya.nair@example.net", "accepted"),
+                    attendee("Tom Okafor", "tom@example.com", "accepted"),
+                ],
+                isRecurring: true,
+            },
+            {
+                id: "mock-event-3",
+                title: "Offsite",
+                start: at(2, 0),
+                end: at(3, 0),
+                isAllDay: true,
+                calendar: "Home",
+                calendarColor: "#34a853",
+                location: "",
+                notes: "",
+                url: "",
+                organizer: "",
+                attendees: [],
+                isRecurring: false,
+            },
+        ];
+    }
+
     static readonly LIST_AGENTS: JsonObject[] = [
         {
             id: "mock-agent-1",

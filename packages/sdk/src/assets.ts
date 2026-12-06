@@ -70,6 +70,24 @@ export class AssetsApi {
         );
     }
 
+    /**
+     * The photo of a person in People, for a plugin granted `people.read`;
+     * RollRook answers not found for a person without one, so keep a
+     * fallback (initials) under it.
+     *
+     * @param id - the person's id, from `people.list`
+     * @returns the URL of the photo, a PNG
+     */
+    person(id: string): string {
+        if (Bridge.is_native()) {
+            return `${AssetsApi.SCHEME}person/${encodeURIComponent(id)}.png`;
+        }
+        return AssetsApi.data_url(
+            `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32"><circle cx="16" cy="16" r="16" fill="#8e8e93"/>`
+            + `<circle cx="16" cy="12.5" r="5.5" fill="#d1d1d6"/><path d="M6 27c2-5 6-7 10-7s8 2 10 7" fill="#d1d1d6"/></svg>`,
+        );
+    }
+
     private static data_url(svg: string): string {
         return `data:image/svg+xml,${encodeURIComponent(svg)}`;
     }

@@ -20,9 +20,10 @@ export class RollRookError extends Error {
      * @param code - the failure's code
      * @param message - the host's message, without the code
      * @param method - the bridge method that failed
+     * @param options - the error's cause, when it has one
      */
-    constructor(code: ErrorCode, message: string, method?: string) {
-        super(message);
+    constructor(code: ErrorCode, message: string, method?: string, options?: ErrorOptions) {
+        super(message, options);
         this.name = "RollRookError";
         this.code = code;
         this.method = method;
@@ -108,10 +109,31 @@ export class FailedError extends RollRookError {
     /**
      * @param message - the host's message
      * @param method - the method that was called
+     * @param options - the error's cause, when it has one
      */
-    constructor(message: string, method?: string) {
-        super("failed", message, method);
+    constructor(message: string, method?: string, options?: ErrorOptions) {
+        super("failed", message, method, options);
         this.name = "FailedError";
+    }
+
+    /** The start of the message of a local model run RollRook refused for now: Low Power Mode, or battery. */
+    static readonly PAUSED_PREFIX = "paused:";
+
+    /** The start of the message of a run the plugin stopped with `models.cancel`. */
+    static readonly CANCELLED_PREFIX = "cancelled";
+
+    /**
+     * Whether RollRook refused to run a local model for now, as in Low Power
+     * Mode; the message says why and can be shown as it is. Run again once
+     * `models.policy` allows it.
+     */
+    get is_paused(): boolean {
+        return this.message.startsWith(FailedError.PAUSED_PREFIX);
+    }
+
+    /** Whether the run was stopped with `models.cancel`. */
+    get is_cancelled(): boolean {
+        return this.message.startsWith(FailedError.CANCELLED_PREFIX);
     }
 }
 

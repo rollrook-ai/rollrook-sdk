@@ -2,10 +2,12 @@ import { AgentsApi } from "./agents.js";
 import { AssetsApi } from "./assets.js";
 import { AssistantApi } from "./assistant.js";
 import { AudioApi } from "./audio.js";
+import { BrowserApi } from "./browser.js";
 import { CalendarApi } from "./calendar.js";
 import { ContextApi } from "./context.js";
 import { Events } from "./events.js";
 import { FilesApi } from "./files.js";
+import { ModelsApi } from "./models.js";
 import { NetApi } from "./net.js";
 import { PeopleApi } from "./people.js";
 import { PluginApi } from "./plugin.js";
@@ -25,6 +27,7 @@ export type { ToolHandler, ToolPreviewer, ToolRun } from "./assistant.js";
 export { AudioApi } from "./audio.js";
 export { Bridge } from "./bridge.js";
 export type { BridgeHandler, BridgeMessage } from "./bridge.js";
+export { BrowserApi } from "./browser.js";
 export { CalendarApi } from "./calendar.js";
 export { ContextApi } from "./context.js";
 export {
@@ -39,6 +42,7 @@ export type { ErrorCode } from "./errors.js";
 export { Events } from "./events.js";
 export type { Unsubscribe } from "./events.js";
 export { FilesApi } from "./files.js";
+export { ModelsApi } from "./models.js";
 export { NetApi } from "./net.js";
 export { PeopleApi } from "./people.js";
 export { PluginApi } from "./plugin.js";
@@ -60,6 +64,20 @@ export type {
     AudioTarget,
     AudioTrack,
     AudioTracksChange,
+    BindingChunks,
+    BindingOptions,
+    BindingRecord,
+    BrowserBindingCall,
+    BrowserConsoleMessage,
+    BrowserCookie,
+    BrowserPage,
+    BrowserPageChange,
+    BrowserPageKind,
+    BrowserStateChange,
+    BrowserStatus,
+    CalendarAttendee,
+    CalendarAttendeeStatus,
+    CalendarEvent,
     CalendarItem,
     CalendarMove,
     CalendarOpen,
@@ -68,10 +86,20 @@ export type {
     EventName,
     FetchRequest,
     FetchResponse,
+    FileBytes,
     FileEntry,
+    FileStat,
     JsonObject,
     JsonValue,
     KnownAgentState,
+    LocalModel,
+    ModelAccuracy,
+    ModelKind,
+    ModelPolicy,
+    ModelPolicyReason,
+    ModelProgress,
+    ModelsChange,
+    ModelState,
     Person,
     PluginContext,
     PluginMessage,
@@ -80,6 +108,7 @@ export type {
     ReverbRoom,
     SettingValues,
     SettingsPane,
+    SpeechSpan,
     Theme,
     ThemeColors,
     ToolPhase,
@@ -87,6 +116,10 @@ export type {
     ToolOpen,
     ToolResult,
     ToolUndo,
+    Transcription,
+    TranscriptionRequest,
+    TranscriptionResult,
+    TranscriptionSegment,
     UsageAccount,
     UsageLimit,
     UsageSeverity,
@@ -114,8 +147,14 @@ export const settings = new SettingsApi();
 /** Small JSON values by key. */
 export const storage = new StorageApi();
 
-/** Text files in the plugin's data folder. */
+/** Files in the plugin's data folder, as text or bytes. */
 export const files = new FilesApi();
+
+/** A Chrome of the plugin's own. Needs `browser`. */
+export const browser = new BrowserApi();
+
+/** RollRook's local models. Needs `models:<kind>`. */
+export const models = new ModelsApi();
 
 /** Ask Raven, RollRook's assistant. Needs `raven`. */
 export const raven = new RavenApi(events);
