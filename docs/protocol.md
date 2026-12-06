@@ -55,7 +55,7 @@ Required: `id`, `name`, `version`, and `views` or `main`. Everything else is opt
   - `people.write`: add people to People (`people.add`), as the user does there;
   - `calendar.read`: read the events of the calendars on the Mac, with their guests, and show one of them on RollRook's calendar page;
   - `browser`: run a Chrome of the plugin's own, apart from the user's (below, under The plugin's browser);
-  - `models:<kind>`: use RollRook's local models of a kind (`models:speech-to-text`), below under Local models;
+  - `models:<kind>`: use RollRook's local models of a kind (`models:speech-to-text`, `models:llm`), below under Local models;
   - `net:<host>`: reach that host over https and secure websockets, from the page itself (fetch, WebSocket, pictures, media, fonts, styles, frames) and through `net.fetch`; `net:*.<domain>` takes the domain's subdomains, not the domain itself; `net:*` takes every site, and is shown to the user as reaching any website.
 
 ## Contributions
@@ -191,7 +191,7 @@ Values:
 | `calendar.move` | `{ id, start?, end?, due? }` when the user drags the plugin's item to a new time (`contributes.calendar`) |
 | `view.open` | `{ state }` when the user presses Open on a change a tool's result offered to open this view at |
 | `browser.state`, `browser.page`, `browser.console`, `browser.binding` | below, under The plugin's browser (`browser`) |
-| `models.changed`, `models.progress`, `models.policy` | below, under Local models (`models:<kind>`) |
+| `models.changed`, `models.progress`, `models.policy`, `models.token`, `models.done` | below, under Local models (`models:<kind>`) |
 
 `calendar.open`, `calendar.move` and `view.open` wait for the page to load rather than being lost; register their handlers as the page starts.
 
@@ -267,11 +267,16 @@ Files are kept open while the page is, and closed when it closes or the browser 
 
 ## Local models
 
-RollRook keeps models that run on the Mac, shared by every plugin: one folder of them, downloaded on demand from where their makers publish them and checked by their digests, each of a **kind**. The kind now is `speech-to-text` (Whisper, with a voice activity model); `llm` and others will come in the same shape, each with its own permission (`models:speech-to-text`, `models:llm`) and its own run method (`models.transcribe` now; `models.generate` to come, taking a `model`, a `jobId` and the kind's own input, reporting `models.progress` and stopped by `models.cancel`). A plugin sees and uses only the kinds it was granted. The user lists, downloads and deletes models in RollRook's Settings, under Models (`ui.openSettings({ pane: "models" })`), and picks a default per kind there.
+RollRook keeps models that run on the Mac, shared by Raven and every plugin: one folder of them, downloaded on demand from where their makers publish them and checked by their size and, where published, their digests, each of a **kind**, with its own permission and run method:
 
-A model is `{ id, kind, title, size, memory, speed, accuracy, state, progress, error, isDefault }`: `size` the download's bytes; `memory` the bytes it needs while running; `speed` how many times faster than real time it runs, or `null`; `accuracy` the share of words it read right per language on RollRook's benchmark (`{ zh, en, mixed }`, each 0–1), or `null`; `state` `absent`, `downloading`, `ready` or `failed`; `progress` 0–1 while downloading, else `null`; `error` why the last download failed, else `null`; `isDefault` whether it is the user's default for its kind.
+- `speech-to-text` (`models:speech-to-text`): Whisper, with a voice activity model, from RollRook's own list; `models.transcribe` and `models.detectSpeech`.
+- `llm` (`models:llm`): language models in GGUF, run by llama.cpp; RollRook lists none of its own: the user adds them from Hugging Face in Settings › Models. `models.generate`.
 
-**When models run.** In Low Power Mode, and on battery when the user chose so in Settings › Models, models do not run unless the user allows it there: a run is refused with `failed: paused:` and the reason, which the plugin can show as it is; `models.policy` says so beforehand, and the `models.policy` event when it changes. Nothing waits: run again once it is allowed. Engines start for a run and end after it, so a model takes no memory while idle.
+A plugin sees and uses only the kinds it was granted. The user lists, adds, downloads and deletes models in RollRook's Settings, under Models (`ui.openSettings({ pane: "models" })`), and picks a default per kind there.
+
+A model is `{ id, kind, title, size, memory, speed, accuracy, state, progress, error, isDefault }`: `size` the download's bytes; `memory` the bytes it needs while running (for a language model, with a context of up to 32K tokens); `speed` how many times faster than real time it runs, or `null`; `accuracy` the share of words it read right per language on RollRook's benchmark (`{ zh, en, mixed }`, each 0–1), or `null`; `state` `absent`, `downloading`, `ready` or `failed`; `progress` 0–1 while downloading, else `null`; `error` why the last download failed, else `null`; `isDefault` whether it is the user's default for its kind. A language model adds `repo` (its Hugging Face repository, or `null` for one added by address), `quantization` (`Q4_K_M`…), `contextLength` (the context it was trained on, from its GGUF header, or `null` until read) and `supportsTools` (whether its chat template takes tools, or `null`); its id is `hf:<repo>/<file>` or `url:<host><path>`.
+
+**When models run.** In Low Power Mode, and on battery when the user chose so in Settings › Models, models do not run unless the user allows it there: a run is refused with `failed: paused:` and the reason, which the plugin can show as it is; `models.policy` says so beforehand, and the `models.policy` event when it changes. Nothing waits: run again once it is allowed. Speech engines start for a run and end after it. A language model loads on its first run and stays loaded until no run has used it for the time set in Settings › Models (5 minutes unless changed), or until models are paused; one is loaded at a time, and a run for another waits for the runs on the loaded one to end.
 
 | Method | Params | Result |
 |---|---|---|
@@ -283,16 +288,21 @@ A model is `{ id, kind, title, size, memory, speed, accuracy, state, progress, e
 | `models.delete` | `{ id }` | `{ isDeleted }`: after asking the user; files another model still uses stay |
 | `models.transcribe` | `{ paths, model?, language?, prompt?, vad?, script?, jobId? }` | `{ model, results: [{ path, language, text, logProbability, confidence, segments: [{ start, end, text }] }] }` (`speech-to-text`) |
 | `models.detectSpeech` | `{ path, minSpeechMs?, minSilenceMs? }` | `{ spans: [{ start, end }] }`: where speech is, in seconds (`speech-to-text`) |
+| `models.generate` | `{ messages, model?, maxTokens?, temperature?, stop?, jsonSchema?, grammar?, jobId? }` | `{ model, text, reasoning, finishReason, usage: { promptTokens, completionTokens } }` (`llm`) |
 | `models.cancel` | `{ jobId }` | `{}`: stops a run, which then fails with `failed: cancelled` |
 
 `models.transcribe` reads each of `paths` (files in the data folder: 16 kHz mono 16-bit WAV) with one model, loaded once for them all: `model` an id, or `default` (when left out) for the user's default for the kind, else the best one that is ready; `language` a code (`en`, `zh`…) or `auto` (when left out) to detect it per file; `prompt` text that sets the style (`以下是普通话的句子。` keeps Chinese punctuation); `vad` true to read only where speech is; `script: "simplified"` writes Chinese in simplified characters. Each result gives the language read, the text, the mean log probability and mean probability of its tokens (how sure it was), and its segments with their times in seconds; `model` is the id used. `jobId`, a string the plugin picks, names the run for `models.progress` and `models.cancel`. A run with no model ready fails with `failed: no model:`; one that takes longer than a minute plus 1.5 times the audio's length is stopped.
 
 `models.detectSpeech` runs the speech-to-text kind's voice activity model on one such file; speech shorter than `minSpeechMs` (200) is left out and silences shorter than `minSilenceMs` (250) do not split it.
 
+`models.generate` answers a chat: `messages` a list of `{ role, content }`, `role` `system`, `user` or `assistant` and `content` text, at most 500; `model` an id or `default` (when left out) for the user's default language model; `maxTokens` 1–16384 (1024); `temperature` 0–2 (the model's own when left out); `stop` a string or up to 8; `jsonSchema` a JSON Schema the answer must follow, or `grammar` a GBNF grammar, not both. The answer streams as `models.token` events and ends with `models.done`; the result holds the whole `text`, the `reasoning` a thinking model wrote apart from it, `finishReason` (`stop`, `length`…) and the tokens used. `models.cancel` with its `jobId` stops it. There is no `models.embed`: llama.cpp's server gives embeddings only when started for them, with a pooling meant for embedding models, so the chat model loaded for `models.generate` cannot also give them.
+
 | Event | Payload |
 |---|---|
 | `models.changed` | `{ models }` when a model of a kind granted changes state, and about four times a second while one downloads |
 | `models.progress` | `{ jobId, done, total }` as a run reads its files |
+| `models.token` | `{ jobId, text, reasoning }` for each piece of a `models.generate` answer, `reasoning` true for a thinking model's thinking |
+| `models.done` | `{ jobId, text, finishReason }` when a `models.generate` answer ends |
 | `models.policy` | as `models.policy`'s result, when it changes |
 
 ## Linking a folder for development
