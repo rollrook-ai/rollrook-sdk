@@ -134,10 +134,11 @@ export class ManifestValidator {
         "calendar.read",
         "browser",
         "models:speech-to-text",
+        "models:llm",
     ];
 
     /** The kinds of local models a `models:<kind>` permission may name; RollRook refuses others. */
-    static readonly LIST_MODEL_KINDS = ["speech-to-text"];
+    static readonly LIST_MODEL_KINDS = ["speech-to-text", "llm"];
 
     /** The prefix of a local model kind's permission. */
     static readonly MODELS_PREFIX = "models:";
