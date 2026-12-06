@@ -66,7 +66,7 @@ describe("ManifestValidator", () => {
     it.each([
         ["storage"],
         ["agents.write"],
-        ["people.write"],
+        ["calendar.write"],
         ["net:"],
         ["net:https://api.github.com"],
         ["net:API.github.com"],
@@ -84,6 +84,17 @@ describe("ManifestValidator", () => {
 
     it("accepts audio, video, people and any site", () => {
         expect(errors_of({ ...VALID, permissions: ["audio", "video", "people.read", "net:*"] })).toEqual([]);
+    });
+
+    it("accepts the browser, local models, calendar and people writes", () => {
+        expect(errors_of({ ...VALID, permissions: ["browser", "models:speech-to-text", "calendar.read", "people.write"] })).toEqual([]);
+    });
+
+    it("refuses a model kind RollRook does not know", () => {
+        const report = ManifestValidator.check({ ...VALID, permissions: ["models:llm", "models:"] });
+        const list_errors = report.list_problems.filter((problem) => problem.severity === "error");
+        expect(list_errors.map((problem) => problem.field)).toEqual(["permissions", "permissions"]);
+        expect(list_errors[0]?.message).toContain("no kind of model");
     });
 
     it("reads the older main as one dock view", () => {

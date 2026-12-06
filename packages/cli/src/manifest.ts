@@ -124,7 +124,23 @@ export class ManifestValidator {
     static readonly HOST_PATTERN = /^(\*\.)?([a-z0-9]([a-z0-9-]*[a-z0-9])?\.)*[a-z0-9]([a-z0-9-]*[a-z0-9])?$/;
 
     /** The permissions a plugin may ask for, besides `net:<host>`. */
-    static readonly LIST_KNOWN_PERMISSIONS = ["raven", "agents.read", "audio", "video", "people.read"];
+    static readonly LIST_KNOWN_PERMISSIONS = [
+        "raven",
+        "agents.read",
+        "audio",
+        "video",
+        "people.read",
+        "people.write",
+        "calendar.read",
+        "browser",
+        "models:speech-to-text",
+    ];
+
+    /** The kinds of local models a `models:<kind>` permission may name; RollRook refuses others. */
+    static readonly LIST_MODEL_KINDS = ["speech-to-text"];
+
+    /** The prefix of a local model kind's permission. */
+    static readonly MODELS_PREFIX = "models:";
 
     /** What every plugin has without asking; listing them is refused as unknown. */
     static readonly LIST_DEFAULT_PERMISSIONS = ["context", "storage", "files", "settings", "ui", "system", "plugin"];
@@ -257,7 +273,7 @@ export class ManifestValidator {
      * Whether a permission is one RollRook knows.
      *
      * @param permission - the permission as written in the manifest
-     * @returns true for `raven`, `agents.read`, `audio`, `video`, `people.read`, `net:*` and a well-formed `net:<host>` with a dot in its host
+     * @returns true for `raven`, `agents.read`, `audio`, `video`, `people.read`, `people.write`, `calendar.read`, `browser`, `models:<kind>` of a known kind, `net:*` and a well-formed `net:<host>` with a dot in its host
      */
     static is_known_permission(permission: string): boolean {
         if (
@@ -870,7 +886,11 @@ export class ManifestValidator {
             } else if (ManifestValidator.LIST_DEFAULT_PERMISSIONS.includes(permission)) {
                 this.error("permissions", `${permission} is granted to every plugin; remove it, RollRook refuses permissions it does not know`);
             } else if (!ManifestValidator.is_known_permission(permission)) {
-                this.error("permissions", `${permission} is not a known permission (raven, agents.read, audio, video, people.read, net:<host>, net:*)`);
+                const known = "raven, agents.read, audio, video, people.read, people.write, calendar.read, browser, models:<kind>, net:<host>, net:*";
+                const detail = permission.startsWith(ManifestValidator.MODELS_PREFIX)
+                    ? `${permission} names no kind of model RollRook knows (${ManifestValidator.LIST_MODEL_KINDS.join(", ")})`
+                    : `${permission} is not a known permission (${known})`;
+                this.error("permissions", detail);
             } else if (list_permissions.includes(permission)) {
                 this.warning("permissions", `${permission} is listed twice`);
             } else {
