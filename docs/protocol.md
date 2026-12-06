@@ -238,7 +238,7 @@ A running instance of the profile's folder started without those flags (by hand,
 | `browser.focus` | `{ pageId }` | `{}`: the page's window in front, the browser brought forward |
 | `browser.bringForward` | `{ profile? }` | `{}`: the browser's windows in front of the user's |
 | `browser.evaluate` | `{ pageId, expression, timeout? }`, `timeout` in seconds (10 by default, at most 120) | `{ value }`: the expression's value in the page, a promise awaited, as JSON (`null` for what is not); `failed:` with the page's exception |
-| `browser.addScript` | `{ pageId, source }` | `{ scriptId }`: runs before the page's own scripts in every document the page loads from then on, in every frame of it and in its workers |
+| `browser.addScript` | `{ pageId, source }` | `{ scriptId }`: runs before the page's own scripts in every document the page loads from then on, in every frame of it |
 | `browser.addBinding` | `{ pageId, name, record?, forward? }` | `{}`: below |
 | `browser.click` | `{ pageId, x, y }`, CSS pixels in the page's viewport | `{}`: a left click there, sent to that page alone, never to the Mac's pointer |
 | `browser.insertText` | `{ pageId, text }` | `{}`: types into the page's focused field |
@@ -249,7 +249,7 @@ A running instance of the profile's folder started without those flags (by hand,
 
 `pageId`s are the plugin's own: a page of another plugin's browser, or one that closed, is `invalid:`.
 
-**Bindings.** `browser.addBinding({ pageId, name })` defines a function `name` (letters, digits and underscores, a letter or underscore first) on the page's `window`, in every frame and worker of it, from the next document on: the page calls it with one string, a JSON object with a `type`. What it is called with goes where the binding says:
+**Bindings.** `browser.addBinding({ pageId, name })` defines a function `name` (letters, digits and underscores, a letter or underscore first) on the page's `window`, in every frame of it, from the next document on: the page calls it with one string, a JSON object with a `type`. What it is called with goes where the binding says:
 
 - `forward`: the types sent on to the plugin as `browser.binding` events, `{ pageId, name, payload }`, the payload as parsed; `["*"]` for every type; none when left out.
 - `record`: `{ folder, files, otherFile?, chunks? }` keeps the calls in files under `folder` in the data folder, each as one line of JSON: a call whose type `files` maps (`{ "tiles": "dom.jsonl" }`) in that file, any other in `otherFile`, or nowhere without one. `chunks`, `{ types, field, keyField, folder, extension, format? }`, takes calls carrying data: `field` holds base64 bytes, which are appended to `<chunks.folder>/<key>.<extension>` under `folder`, `key` the call's `keyField` with every character but letters, digits, dashes and underscores made `_`; the call itself goes, without `field` and with `file` (that path, relative to `folder`), `offset` and `bytes` added, to the file `files` maps its type to. With `format: "s16le"` (16-bit little-endian samples) the chunk's `level`, its RMS from 0 to 1, is added too. A forwarded chunk is sent as recorded, never with its bytes.

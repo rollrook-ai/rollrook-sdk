@@ -143,7 +143,7 @@ export class BrowserApi {
 
     /**
      * Run a script before the page's own in every document it loads from now
-     * on, in every frame and worker of it.
+     * on, in every frame of it.
      *
      * @param page_id - the page
      * @param source - the script
@@ -158,7 +158,7 @@ export class BrowserApi {
     }
 
     /**
-     * Define a function on the page's `window`, in every frame and worker of
+     * Define a function on the page's `window`, in every frame of
      * it from the next document on, which the page calls with a JSON object
      * that has a `type`. RollRook keeps the calls in files, sends them on as
      * `browser.binding` events, or both, as the options say.
