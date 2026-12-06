@@ -4,6 +4,7 @@ import {
     browser,
     calendar,
     Events,
+    events,
     FailedError,
     files,
     models,
@@ -352,5 +353,113 @@ describe("models", () => {
             { job_id: "j", done: 2, total: 5 },
             { is_allowed: true, reason: undefined, is_low_power: false, is_on_battery: false },
         ]);
+    });
+
+    it("reads a language model's own fields", () => {
+        expect(Wire.local_model({
+            id: "hf:unsloth/Qwen3-0.6B-GGUF/Qwen3-0.6B-Q4_K_M.gguf",
+            kind: "llm",
+            title: "Qwen3 0.6B Q4_K_M",
+            size: 396_705_472,
+            memory: 2_700_000_000,
+            speed: null,
+            accuracy: null,
+            state: "ready",
+            progress: null,
+            error: null,
+            isDefault: true,
+            repo: "unsloth/Qwen3-0.6B-GGUF",
+            quantization: "Q4_K_M",
+            contextLength: 40_960,
+            supportsTools: true,
+        })).toMatchObject({
+            kind: "llm",
+            repo: "unsloth/Qwen3-0.6B-GGUF",
+            quantization: "Q4_K_M",
+            context_length: 40_960,
+            supports_tools: true,
+        });
+    });
+
+    it("maps generate and streams its pieces of its own job alone", async () => {
+        const list_messages = install_handler((message) => {
+            events.dispatch("models.token", { jobId: "other", text: "nope", reasoning: false });
+            events.dispatch("models.token", { jobId: "job-3", text: "Hm", reasoning: true });
+            events.dispatch("models.token", { jobId: "job-3", text: "Hello", reasoning: false });
+            events.dispatch("models.done", { jobId: "job-3", text: "Hello", finishReason: "stop" });
+            return {
+                model: "hf:a/b/c.gguf",
+                text: "Hello",
+                reasoning: "Hm",
+                finishReason: "stop",
+                usage: { promptTokens: 12, completionTokens: 2 },
+            };
+        });
+        const list_tokens: unknown[] = [];
+        const list_done: unknown[] = [];
+        const off_done = events.on("models.done", (done) => list_done.push(done));
+        await expect(models.generate({
+            list_messages: [{ role: "system", content: "Be brief." }, { role: "user", content: "Hi" }],
+            max_tokens: 64,
+            temperature: 0.2,
+            list_stops: ["\n\n"],
+            json_schema: { type: "object" },
+            job_id: "job-3",
+        }, {
+            on_token: (token) => list_tokens.push(token),
+        })).resolves.toEqual({
+            model: "hf:a/b/c.gguf",
+            text: "Hello",
+            reasoning: "Hm",
+            finish_reason: "stop",
+            usage: { prompt_tokens: 12, completion_tokens: 2 },
+        });
+        off_done();
+        expect(list_tokens).toEqual([
+            { job_id: "job-3", text: "Hm", is_reasoning: true },
+            { job_id: "job-3", text: "Hello", is_reasoning: false },
+        ]);
+        expect(list_done).toEqual([{ job_id: "job-3", text: "Hello", finish_reason: "stop" }]);
+        expect(list_messages).toEqual([{
+            method: "models.generate",
+            params: {
+                messages: [{ role: "system", content: "Be brief." }, { role: "user", content: "Hi" }],
+                maxTokens: 64,
+                temperature: 0.2,
+                stop: ["\n\n"],
+                jsonSchema: { type: "object" },
+                jobId: "job-3",
+            },
+        }]);
+    });
+
+    it("names a generation without a job and cancels it when its signal aborts", async () => {
+        let finish_run: ((value: unknown) => void) | undefined = undefined;
+        const list_messages = install_handler((message) => {
+            if (message.method === "models.cancel") {
+                finish_run?.(Promise.reject(new Error("failed: cancelled")));
+                return {};
+            }
+            return new Promise((resolve) => {
+                finish_run = resolve;
+            });
+        });
+        const controller = new AbortController();
+        const run = models.generate({ list_messages: [{ role: "user", content: "Hi" }] }, { signal: controller.signal });
+        await vi.waitFor(() => expect(list_messages.length).toBe(1));
+        controller.abort();
+        const error: unknown = await run.catch((err: unknown) => err);
+        expect(error instanceof FailedError && error.is_cancelled).toBe(true);
+        const first = list_messages[0] as { params: { jobId: string } };
+        expect(first.params.jobId).toMatch(/^job-[0-9a-f]{24}$/);
+        expect(list_messages[1]).toEqual({ method: "models.cancel", params: { jobId: first.params.jobId } });
+    });
+
+    it("refuses a generation whose signal already aborted, calling nothing", async () => {
+        const list_messages = install_handler(() => ({}));
+        const controller = new AbortController();
+        controller.abort(new Error("gone"));
+        await expect(models.generate({ list_messages: [{ role: "user", content: "Hi" }] }, { signal: controller.signal })).rejects.toThrow("gone");
+        expect(list_messages).toEqual([]);
     });
 });

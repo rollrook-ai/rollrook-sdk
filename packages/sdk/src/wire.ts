@@ -22,20 +22,25 @@ import type {
     CalendarItem,
     CalendarMove,
     CalendarOpen,
+    ChatMessage,
     City,
     FetchResponse,
     FileBytes,
     FileEntry,
     FileStat,
+    Generation,
+    GenerationRequest,
     JsonObject,
     JsonValue,
     LocalModel,
+    ModelDone,
     ModelKind,
     ModelPolicy,
     ModelPolicyReason,
     ModelProgress,
     ModelsChange,
     ModelState,
+    ModelToken,
     Person,
     SpeechSpan,
     Transcription,
@@ -894,7 +899,7 @@ export class Wire {
     }
 
     /** The kinds of local models this SDK knows. */
-    static readonly LIST_MODEL_KINDS: readonly ModelKind[] = ["speech-to-text"];
+    static readonly LIST_MODEL_KINDS: readonly ModelKind[] = ["speech-to-text", "llm"];
 
     /** Where a model may stand. */
     static readonly LIST_MODEL_STATES: readonly ModelState[] = ["absent", "downloading", "ready", "failed"];
@@ -932,6 +937,10 @@ export class Wire {
             progress: number_or_undefined("progress"),
             error: Wire.optional_string(record, "error", what),
             is_default: record["isDefault"] === true,
+            repo: Wire.optional_string(record, "repo", what),
+            quantization: Wire.optional_string(record, "quantization", what),
+            context_length: number_or_undefined("contextLength"),
+            supports_tools: typeof record["supportsTools"] === "boolean" ? record["supportsTools"] : undefined,
         };
     }
 
@@ -1022,6 +1031,91 @@ export class Wire {
                     text: Wire.optional_string(segment, "text", "transcription segment") ?? "",
                 };
             }),
+        };
+    }
+
+    /**
+     * @param request - a generation run, its job id chosen
+     * @returns it as `models.generate` takes it
+     */
+    static generation_request_to_wire(request: GenerationRequest): JsonObject {
+        const map_wire: JsonObject = {
+            messages: request.list_messages.map((message: ChatMessage) => ({
+                role: message.role,
+                content: message.content,
+            })),
+        };
+        if (request.model !== undefined) {
+            map_wire["model"] = request.model;
+        }
+        if (request.max_tokens !== undefined) {
+            map_wire["maxTokens"] = request.max_tokens;
+        }
+        if (request.temperature !== undefined) {
+            map_wire["temperature"] = request.temperature;
+        }
+        if (request.list_stops !== undefined) {
+            map_wire["stop"] = [...request.list_stops];
+        }
+        if (request.json_schema !== undefined) {
+            map_wire["jsonSchema"] = request.json_schema;
+        }
+        if (request.grammar !== undefined) {
+            map_wire["grammar"] = request.grammar;
+        }
+        if (request.job_id !== undefined) {
+            map_wire["jobId"] = request.job_id;
+        }
+        return map_wire;
+    }
+
+    /**
+     * @param raw - the reply to `models.generate`
+     * @returns the answer, with the model used and the tokens taken
+     */
+    static generation(raw: unknown): Generation {
+        const what = "models.generate reply";
+        const record = Wire.record(raw, what);
+        const usage = record["usage"];
+        const count = (key: string): number => {
+            const value = Wire.is_record(usage) ? usage[key] : undefined;
+            return typeof value === "number" && Number.isFinite(value) ? value : 0;
+        };
+        return {
+            model: Wire.optional_string(record, "model", what) ?? "",
+            text: Wire.optional_string(record, "text", what) ?? "",
+            reasoning: Wire.optional_string(record, "reasoning", what) ?? "",
+            finish_reason: Wire.optional_string(record, "finishReason", what) ?? "",
+            usage: {
+                prompt_tokens: count("promptTokens"),
+                completion_tokens: count("completionTokens"),
+            },
+        };
+    }
+
+    /**
+     * @param raw - the `models.token` payload
+     * @returns the piece of the answer
+     */
+    static model_token(raw: unknown): ModelToken {
+        const record = Wire.record(raw, "models.token");
+        return {
+            job_id: Wire.string(record, "jobId", "models.token"),
+            text: Wire.optional_string(record, "text", "models.token") ?? "",
+            is_reasoning: record["reasoning"] === true,
+        };
+    }
+
+    /**
+     * @param raw - the `models.done` payload
+     * @returns the whole answer and why it ended
+     */
+    static model_done(raw: unknown): ModelDone {
+        const record = Wire.record(raw, "models.done");
+        return {
+            job_id: Wire.string(record, "jobId", "models.done"),
+            text: Wire.optional_string(record, "text", "models.done") ?? "",
+            finish_reason: Wire.optional_string(record, "finishReason", "models.done") ?? "",
         };
     }
 

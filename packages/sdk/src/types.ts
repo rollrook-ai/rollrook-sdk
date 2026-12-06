@@ -469,8 +469,8 @@ export interface BrowserBindingCall {
     payload: JsonValue;
 }
 
-/** The kinds of local models RollRook keeps; more will come. */
-export type ModelKind = "speech-to-text";
+/** The kinds of local models RollRook keeps: speech to text, and language models the user added. */
+export type ModelKind = "speech-to-text" | "llm";
 
 /** Where a local model stands. */
 export type ModelState = "absent" | "downloading" | "ready" | "failed";
@@ -501,6 +501,14 @@ export interface LocalModel {
     error: string | undefined;
     /** Whether it is the user's default for its kind. */
     is_default: boolean;
+    /** A language model's Hugging Face repository, else undefined. */
+    repo: string | undefined;
+    /** A language model's quantization, as `Q4_K_M`, else undefined. */
+    quantization: string | undefined;
+    /** The context a language model was trained on, in tokens, once its header is read, else undefined. */
+    context_length: number | undefined;
+    /** Whether a language model's chat template takes tools, once its header is read, else undefined. */
+    supports_tools: boolean | undefined;
 }
 
 /** Why models may not run now. */
@@ -559,6 +567,69 @@ export interface Transcription {
     list_results: TranscriptionResult[];
 }
 
+/** Who says a chat message. */
+export type ChatRole = "system" | "user" | "assistant";
+
+/** One message of a chat a language model answers. */
+export interface ChatMessage {
+    role: ChatRole;
+    content: string;
+}
+
+/** A generation run: a chat for one language model to answer. */
+export interface GenerationRequest {
+    /** The chat so far, at most 500 messages. */
+    list_messages: ChatMessage[];
+    /** A model's id, or `default` (when left out) for the user's default language model. */
+    model?: string;
+    /** The most tokens the answer takes, 1 to 16384; 1024 when left out. */
+    max_tokens?: number;
+    /** 0 to 2; the model's own when left out. */
+    temperature?: number;
+    /** Up to 8 strings that end the answer. */
+    list_stops?: string[];
+    /** A JSON Schema the answer follows; not with `grammar`. */
+    json_schema?: JsonObject;
+    /** A GBNF grammar the answer follows; not with `json_schema`. */
+    grammar?: string;
+    /** Names the run for `models.token`, `models.done` and `models.cancel`; made up when left out. */
+    job_id?: string;
+}
+
+/** The tokens a generation took. */
+export interface GenerationUsage {
+    prompt_tokens: number;
+    completion_tokens: number;
+}
+
+/** What `models.generate` gives back. */
+export interface Generation {
+    /** The id of the model used. */
+    model: string;
+    /** The whole answer. */
+    text: string;
+    /** What a thinking model thought apart from its answer, else empty. */
+    reasoning: string;
+    /** Why it ended: `stop`, `length`… */
+    finish_reason: string;
+    usage: GenerationUsage;
+}
+
+/** The `models.token` event: a piece of a generation's answer as it comes. */
+export interface ModelToken {
+    job_id: string;
+    text: string;
+    /** Whether the piece is a thinking model's thinking rather than its answer. */
+    is_reasoning: boolean;
+}
+
+/** The `models.done` event: a generation's answer ended. */
+export interface ModelDone {
+    job_id: string;
+    text: string;
+    finish_reason: string;
+}
+
 /** A stretch of speech, in seconds. */
 export interface SpeechSpan {
     start: number;
@@ -597,6 +668,8 @@ export interface EventMap {
     "models.changed": ModelsChange;
     "models.progress": ModelProgress;
     "models.policy": ModelPolicy;
+    "models.token": ModelToken;
+    "models.done": ModelDone;
 }
 
 /** The name of an event RollRook delivers. */

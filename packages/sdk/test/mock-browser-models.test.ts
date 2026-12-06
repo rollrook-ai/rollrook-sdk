@@ -121,4 +121,35 @@ describe("MockHost models", () => {
         await expect(models.policy()).resolves.toMatchObject({ is_allowed: true });
         await expect(models.delete("whisper-base")).resolves.toBe(true);
     });
+
+    it("keeps language models behind their own permission", async () => {
+        install();
+        expect((await models.list()).map((model) => model.kind)).toEqual(["speech-to-text", "speech-to-text"]);
+        await expect(models.generate({ list_messages: [{ role: "user", content: "Hi" }] })).rejects.toBeInstanceOf(PermissionError);
+    });
+
+    it("streams a generation word by word and stops it when cancelled", async () => {
+        vi.useFakeTimers();
+        install([...MANIFEST.permissions, "models:llm"]);
+        const list_language = await models.list("llm");
+        expect(list_language.map((model) => [model.quantization, model.context_length, model.supports_tools, model.is_default])).toEqual([
+            ["UD-IQ3_XXS", 40_960, true, true],
+        ]);
+        let streamed = "";
+        const generation = models.generate(
+            { list_messages: [{ role: "user", content: "Hi" }], job_id: "g1" },
+            { on_token: (token) => { streamed += token.text; } },
+        );
+        await vi.runAllTimersAsync();
+        const result = await generation;
+        expect(result.text).toBe(streamed);
+        expect(result.finish_reason).toBe("stop");
+
+        const controller = new AbortController();
+        const stopped = models.generate({ list_messages: [{ role: "user", content: "Hi" }] }, { signal: controller.signal }).catch((err: unknown) => err);
+        await vi.advanceTimersByTimeAsync(50);
+        controller.abort();
+        await vi.runAllTimersAsync();
+        await expect(stopped).resolves.toMatchObject({ is_cancelled: true });
+    });
 });

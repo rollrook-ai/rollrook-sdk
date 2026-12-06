@@ -32,6 +32,8 @@ export class Events {
         "models.changed": (raw: unknown) => Wire.local_models(raw),
         "models.progress": (raw: unknown) => Wire.model_progress(raw),
         "models.policy": (raw: unknown) => Wire.model_policy(raw),
+        "models.token": (raw: unknown) => Wire.model_token(raw),
+        "models.done": (raw: unknown) => Wire.model_done(raw),
     };
 
     private readonly map_listeners = new Map<string, Set<(raw: unknown) => void>>();

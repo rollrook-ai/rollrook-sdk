@@ -1,20 +1,53 @@
 import { Bridge } from "./bridge.js";
 import { FailedError } from "./errors.js";
-import type { LocalModel, ModelKind, ModelPolicy, SpeechSpan, Transcription, TranscriptionRequest } from "./types.js";
+import type { Events, Unsubscribe } from "./events.js";
+import type {
+    Generation,
+    GenerationRequest,
+    LocalModel,
+    ModelKind,
+    ModelPolicy,
+    ModelToken,
+    SpeechSpan,
+    Transcription,
+    TranscriptionRequest,
+} from "./types.js";
 import { Wire } from "./wire.js";
+
+/** Options for a generation run. */
+export interface GenerationOptions {
+    /** Stops the run; it then fails with a `FailedError` whose `is_cancelled` is true. */
+    signal?: AbortSignal;
+    /** Called with each piece of the answer as it comes. */
+    on_token?: (token: ModelToken) => void;
+}
 
 /**
  * The models RollRook keeps on the Mac, shared by every plugin, each of a
- * kind: `speech-to-text` now. A plugin needs `models:<kind>` for each kind it
- * uses, and sees only those. The user downloads, deletes and picks defaults
- * in Settings › Models (`ui.open_settings("models")`). In Low Power Mode, and
- * on battery when the user chose so, runs are refused with a `FailedError`
- * whose `is_paused` is true. Changes arrive as `models.changed`, a run's
- * progress as `models.progress`, the policy's changes as `models.policy`.
+ * kind: `speech-to-text`, and `llm` for the language models the user added.
+ * A plugin needs `models:<kind>` for each kind it uses, and sees only those.
+ * The user adds, downloads, deletes and picks defaults in Settings › Models
+ * (`ui.open_settings("models")`). In Low Power Mode, and on battery when the
+ * user chose so, runs are refused with a `FailedError` whose `is_paused` is
+ * true. Changes arrive as `models.changed`, a run's progress as
+ * `models.progress`, a generation's answer as `models.token` and
+ * `models.done`, the policy's changes as `models.policy`.
  */
 export class ModelsApi {
     /** The id that names the user's default model of a kind. */
     static readonly DEFAULT_MODEL = "default";
+
+    /** The bytes of randomness in a job id the SDK makes up. */
+    static readonly JOB_ID_BYTES = 12;
+
+    private readonly events: Events;
+
+    /**
+     * @param events - the event hub `models.token` arrives on
+     */
+    constructor(events: Events) {
+        this.events = events;
+    }
 
     /**
      * @param kind - only models of this kind
@@ -101,6 +134,47 @@ export class ModelsApi {
     }
 
     /**
+     * Answer a chat with a language model, loaded on its first run and kept a
+     * while for the next. The answer streams to `on_token` as it comes;
+     * aborting `signal` stops it.
+     *
+     * @param request - the chat, the model and how to answer
+     * @param options - a callback for each piece of the answer and an abort signal
+     * @returns the whole answer, the model used and the tokens taken
+     * @throws FailedError, `is_paused` when models may not run now, `is_cancelled` when stopped
+     */
+    async generate(request: GenerationRequest, options: GenerationOptions = {}): Promise<Generation> {
+        const signal = options.signal;
+        if (signal?.aborted === true) {
+            throw signal.reason;
+        }
+        const job_id = request.job_id ?? ModelsApi.make_job_id();
+        const on_token = options.on_token;
+        let unsubscribe: Unsubscribe | undefined = undefined;
+        if (on_token !== undefined) {
+            unsubscribe = this.events.on("models.token", (token: ModelToken) => {
+                if (token.job_id === job_id) {
+                    on_token(token);
+                }
+            });
+        }
+        let cancelling: Promise<void> | undefined = undefined;
+        const on_abort = (): void => {
+            cancelling = this.cancel(job_id);
+        };
+        signal?.addEventListener("abort", on_abort, { once: true });
+        try {
+            return Wire.generation(await Bridge.call("models.generate", Wire.generation_request_to_wire({ ...request, job_id })));
+        } finally {
+            unsubscribe?.();
+            signal?.removeEventListener("abort", on_abort);
+            if (cancelling !== undefined) {
+                await cancelling;
+            }
+        }
+    }
+
+    /**
      * Stop a run; it fails with a `FailedError` whose `is_cancelled` is true.
      *
      * @param job_id - the run's `job_id`
@@ -117,5 +191,11 @@ export class ModelsApi {
      */
     static is_paused(error: unknown): error is FailedError {
         return error instanceof FailedError && error.is_paused;
+    }
+
+    /** A job id no other run of the page has. */
+    private static make_job_id(): string {
+        const bytes = crypto.getRandomValues(new Uint8Array(ModelsApi.JOB_ID_BYTES));
+        return "job-" + Array.from(bytes, (byte: number) => byte.toString(16).padStart(2, "0")).join("");
     }
 }

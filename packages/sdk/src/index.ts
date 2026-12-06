@@ -43,6 +43,7 @@ export { Events } from "./events.js";
 export type { Unsubscribe } from "./events.js";
 export { FilesApi } from "./files.js";
 export { ModelsApi } from "./models.js";
+export type { GenerationOptions } from "./models.js";
 export { NetApi } from "./net.js";
 export { PeopleApi } from "./people.js";
 export { PluginApi } from "./plugin.js";
@@ -81,6 +82,8 @@ export type {
     CalendarItem,
     CalendarMove,
     CalendarOpen,
+    ChatMessage,
+    ChatRole,
     City,
     EventMap,
     EventName,
@@ -89,17 +92,22 @@ export type {
     FileBytes,
     FileEntry,
     FileStat,
+    Generation,
+    GenerationRequest,
+    GenerationUsage,
     JsonObject,
     JsonValue,
     KnownAgentState,
     LocalModel,
     ModelAccuracy,
+    ModelDone,
     ModelKind,
     ModelPolicy,
     ModelPolicyReason,
     ModelProgress,
     ModelsChange,
     ModelState,
+    ModelToken,
     Person,
     PluginContext,
     PluginMessage,
@@ -154,7 +162,7 @@ export const files = new FilesApi();
 export const browser = new BrowserApi();
 
 /** RollRook's local models. Needs `models:<kind>`. */
-export const models = new ModelsApi();
+export const models = new ModelsApi(events);
 
 /** Ask Raven, RollRook's assistant. Needs `raven`. */
 export const raven = new RavenApi(events);
