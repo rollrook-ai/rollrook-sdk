@@ -26,7 +26,7 @@ export interface GenerationOptions {
  * The models RollRook keeps on the Mac, shared by every plugin, each of a
  * kind: `speech-to-text`, and `llm` for the language models the user added.
  * A plugin needs `models:<kind>` for each kind it uses, and sees only those.
- * The user adds, downloads, deletes and picks defaults in Settings › Models
+ * The user adds, downloads, deletes and picks defaults in Settings › Local Models
  * (`ui.open_settings("models")`). In Low Power Mode, and on battery when the
  * user chose so, runs are refused with a `FailedError` whose `is_paused` is
  * true. Changes arrive as `models.changed`, a run's progress as
