@@ -1,6 +1,6 @@
 {
   "name": "@rollrook-ai/plugin-cli",
-  "version": "0.4.0",
+  "version": "0.5.0",
   "description": "Create, develop, check and pack RollRook plugins.",
   "license": "MIT",
   "type": "module",
