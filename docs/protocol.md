@@ -223,7 +223,7 @@ A plugin granted `browser` can run Google Chrome as a browser of its own: the us
 - is left out of RollRook's mixer, though it shares Chrome's bundle id with the user's Chrome;
 - quits when the plugin is turned off or removed and when RollRook quits.
 
-A running instance of the profile's folder started without those flags (by hand, say) is refused rather than used.
+A running instance of the profile's folder started without those flags (by hand, say) is refused rather than used, and so is a Chrome that still has the folder open under another path (one started on it before the folder moved): Chrome would hand a new instance's launch to it, and the plugin would get a window of that other browser and no browser of its own. `browser.launch` then fails with `failed:`.
 
 | Method | Params | Result |
 |---|---|---|
@@ -243,7 +243,7 @@ A running instance of the profile's folder started without those flags (by hand,
 | `browser.click` | `{ pageId, x, y }`, CSS pixels in the page's viewport | `{}`: a left click there, sent to that page alone, never to the Mac's pointer |
 | `browser.insertText` | `{ pageId, text }` | `{}`: types into the page's focused field |
 | `browser.screenshot` | `{ pageId, path, quality? }`: a JPEG at `path` in the data folder, `quality` 1–100 (60) | `{}` |
-| `browser.cookies` | `{ profile?, domains? }` | `{ cookies: [{ name, domain, isSession }] }`: the cookies' names and domains, never their values; read from the running browser, or, while it does not run, from the profile's folder (lasting cookies only); only those of `domains` and their subdomains when given |
+| `browser.cookies` | `{ profile?, domains? }` | `{ cookies: [{ name, domain, isSession }] }`: the cookies' names and domains, never their values; read from the running browser, every domain's, one started before RollRook last started included, or, while it does not run, from the profile's folder (lasting cookies only); only those of `domains` and their subdomains when given |
 | `browser.deleteCookies` | `{ profile?, cookies: [{ name, domain }] }`, each by its name and exact domain | `{}`; `failed:` while it does not run |
 | `browser.clearCookies` | `{ profile?, domains }` | `{ count }`: every cookie of those domains and their subdomains deleted; `failed:` while it does not run |
 
