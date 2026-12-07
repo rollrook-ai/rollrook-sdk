@@ -1,4 +1,5 @@
 import { AgentsApi } from "./agents.js";
+import { AppsApi } from "./apps.js";
 import { AssetsApi } from "./assets.js";
 import { AssistantApi } from "./assistant.js";
 import { AudioApi } from "./audio.js";
@@ -13,6 +14,7 @@ import { PeopleApi } from "./people.js";
 import { PluginApi } from "./plugin.js";
 import { RavenApi } from "./raven.js";
 import { SettingsApi } from "./settings.js";
+import { StageApi } from "./stage.js";
 import { StorageApi } from "./storage.js";
 import { SystemApi } from "./system.js";
 import { ThemeApi } from "./theme.js";
@@ -21,6 +23,7 @@ import { UsageApi } from "./usage.js";
 import { VideoApi } from "./video.js";
 
 export { AgentsApi } from "./agents.js";
+export { AppsApi } from "./apps.js";
 export { AssetsApi } from "./assets.js";
 export { AssistantApi } from "./assistant.js";
 export type { ToolHandler, ToolPreviewer, ToolRun } from "./assistant.js";
@@ -52,12 +55,14 @@ export type { RavenWaitOptions } from "./raven.js";
 export { SegmentDisplay } from "./segment-display.js";
 export type { Segment, SegmentDisplayOptions, SegmentPoint } from "./segment-display.js";
 export { SettingsApi } from "./settings.js";
+export { StageApi } from "./stage.js";
 export { StorageApi } from "./storage.js";
 export { SystemApi } from "./system.js";
 export { ThemeApi } from "./theme.js";
 export type {
     AgentHarness,
     AgentSession,
+    AudioActivity,
     AudioLevel,
     AudioLevels,
     AudioSettings,
@@ -91,13 +96,18 @@ export type {
     FetchResponse,
     FileBytes,
     FileEntry,
+    FileGrant,
     FileStat,
     Generation,
     GenerationRequest,
     GenerationUsage,
+    GrantEntry,
+    GrantListing,
+    InstalledApp,
     JsonObject,
     JsonValue,
     KnownAgentState,
+    KnownStagePage,
     LocalModel,
     ModelAccuracy,
     ModelDone,
@@ -109,6 +119,7 @@ export type {
     ModelState,
     ModelToken,
     Person,
+    PickOptions,
     PluginContext,
     PluginMessage,
     RavenAnswer,
@@ -116,7 +127,13 @@ export type {
     ReverbRoom,
     SettingValues,
     SettingsPane,
+    SoundingApp,
     SpeechSpan,
+    StageEmptyFocus,
+    StageFocus,
+    StageNoFocus,
+    StagePageFocus,
+    StageWindowFocus,
     Theme,
     ThemeColors,
     ToolPhase,
@@ -176,8 +193,14 @@ export const usage = new UsageApi();
 /** The people the user set down. Needs `people.read`. */
 export const people = new PeopleApi();
 
-/** The mixer. Needs `audio`. */
+/** The mixer. Needs `audio`; its `activity` needs only `audio:activity`. */
 export const audio = new AudioApi();
+
+/** What is in front of the stage. Needs `stage:focus`. */
+export const stage = new StageApi();
+
+/** The apps installed on the Mac. Needs `apps:list`. */
+export const apps = new AppsApi();
 
 /** Chrome tabs' videos in the sidebar. Needs `video`. */
 export const video = new VideoApi();

@@ -1,5 +1,5 @@
 import { Bridge } from "./bridge.js";
-import type { AudioSettings, AudioStatus, AudioTarget, AudioTrack } from "./types.js";
+import type { AudioActivity, AudioSettings, AudioStatus, AudioTarget, AudioTrack } from "./types.js";
 import { Wire } from "./wire.js";
 
 /**
@@ -74,6 +74,18 @@ export class AudioApi {
      */
     async meters(is_on: boolean): Promise<void> {
         await Bridge.call("audio.meters", { isOn: is_on });
+    }
+
+    /**
+     * Which apps other than RollRook produce sound now, as Core Audio reports
+     * each app's output running; no meter is read. Needs `audio:activity` (or
+     * `audio`), and works whether the mixer is on or off. Each change arrives
+     * as `audio.activity`.
+     *
+     * @returns whether any app plays, and which
+     */
+    async activity(): Promise<AudioActivity> {
+        return Wire.audio_activity(await Bridge.call("audio.activity"));
     }
 
     /**

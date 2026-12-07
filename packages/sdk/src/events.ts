@@ -22,6 +22,8 @@ export class Events {
         "usage.changed": (raw: unknown) => Wire.usage_snapshot(raw),
         "audio.tracks": (raw: unknown) => Wire.audio_tracks(raw),
         "audio.levels": (raw: unknown) => Wire.audio_levels(raw),
+        "audio.activity": (raw: unknown) => Wire.audio_activity(raw),
+        "stage.focus": (raw: unknown) => Wire.stage_focus(raw),
         "calendar.open": (raw: unknown) => Wire.calendar_open(raw),
         "calendar.move": (raw: unknown) => Wire.calendar_move(raw),
         "view.open": (raw: unknown) => Wire.view_open(raw),

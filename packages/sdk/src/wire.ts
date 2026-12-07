@@ -2,6 +2,7 @@ import { FailedError } from "./errors.js";
 import type {
     AgentHarness,
     AgentSession,
+    AudioActivity,
     AudioLevels,
     AudioSettings,
     AudioTarget,
@@ -27,9 +28,13 @@ import type {
     FetchResponse,
     FileBytes,
     FileEntry,
+    FileGrant,
     FileStat,
     Generation,
     GenerationRequest,
+    GrantEntry,
+    GrantListing,
+    InstalledApp,
     JsonObject,
     JsonValue,
     LocalModel,
@@ -42,7 +47,10 @@ import type {
     ModelState,
     ModelToken,
     Person,
+    PickOptions,
+    SoundingApp,
     SpeechSpan,
+    StageFocus,
     Transcription,
     TranscriptionRequest,
     TranscriptionResult,
@@ -1144,5 +1152,134 @@ export class Wire {
             done: Wire.number(record, "done", "models.progress"),
             total: Wire.number(record, "total", "models.progress"),
         };
+    }
+
+    /**
+     * @param raw - the reply to `stage.focus` or its event's payload
+     * @returns what is in front of the stage; a kind newer than this SDK reads as `none`
+     */
+    static stage_focus(raw: unknown): StageFocus {
+        const what = "stage focus";
+        const record = Wire.record(raw, what);
+        switch (record["kind"]) {
+            case "window":
+                return {
+                    kind: "window",
+                    bundle_id: Wire.optional_string(record, "bundleId", what),
+                    app_name: Wire.string(record, "appName", what),
+                    title: Wire.optional_string(record, "title", what),
+                };
+            case "page":
+                return {
+                    kind: "page",
+                    page: Wire.string(record, "page", what),
+                    agent_id: Wire.optional_string(record, "agentId", what),
+                    plugin_id: Wire.optional_string(record, "pluginId", what),
+                    view_id: Wire.optional_string(record, "viewId", what),
+                };
+            case "stage":
+                return { kind: "stage" };
+            default:
+                return { kind: "none" };
+        }
+    }
+
+    /**
+     * @param raw - the reply to `apps.list`
+     * @returns the apps installed, by name
+     */
+    static installed_apps(raw: unknown): InstalledApp[] {
+        const what = "apps.list reply";
+        const record = Wire.record(raw, what);
+        return Wire.array(record, "apps", what).map((item: unknown) => {
+            const app = Wire.record(item, "app");
+            return {
+                name: Wire.string(app, "name", "app"),
+                bundle_id: Wire.string(app, "bundleId", "app"),
+                path: Wire.string(app, "path", "app"),
+            };
+        });
+    }
+
+    /**
+     * @param raw - the reply to `audio.activity` or its event's payload
+     * @returns the apps producing sound
+     */
+    static audio_activity(raw: unknown): AudioActivity {
+        const what = "audio activity";
+        const record = Wire.record(raw, what);
+        const list_apps: SoundingApp[] = Wire.array(record, "apps", what).map((item: unknown) => {
+            const app = Wire.record(item, "sounding app");
+            return {
+                bundle_id: Wire.string(app, "bundleId", "sounding app"),
+                name: Wire.string(app, "name", "sounding app"),
+            };
+        });
+        return {
+            is_playing: Wire.boolean(record, "isPlaying", what),
+            list_apps,
+        };
+    }
+
+    /**
+     * @param raw - a grant as the host sends it
+     * @returns the grant
+     */
+    static file_grant(raw: unknown): FileGrant {
+        const record = Wire.record(raw, "file grant");
+        return {
+            id: Wire.string(record, "id", "file grant"),
+            name: Wire.string(record, "name", "file grant"),
+            is_directory: Wire.boolean(record, "isDirectory", "file grant"),
+        };
+    }
+
+    /**
+     * @param raw - the reply to `files.pick` or `files.grants`
+     * @returns the grants it holds
+     */
+    static file_grants(raw: unknown): FileGrant[] {
+        const record = Wire.record(raw, "grants reply");
+        return Wire.array(record, "grants", "grants reply").map((grant: unknown) => Wire.file_grant(grant));
+    }
+
+    /**
+     * @param raw - the reply to `files.listGrant`
+     * @returns the entries found
+     */
+    static grant_listing(raw: unknown): GrantListing {
+        const what = "files.listGrant reply";
+        const record = Wire.record(raw, what);
+        const list_entries: GrantEntry[] = Wire.array(record, "entries", what).map((item: unknown) => {
+            const entry = Wire.record(item, "grant entry");
+            return {
+                path: Wire.string(entry, "path", "grant entry"),
+                name: Wire.string(entry, "name", "grant entry"),
+                is_directory: Wire.boolean(entry, "isDirectory", "grant entry"),
+                size: Wire.number(entry, "size", "grant entry"),
+            };
+        });
+        return {
+            list_entries,
+            is_truncated: record["isTruncated"] === true,
+        };
+    }
+
+    /**
+     * @param options - what the open panel offers
+     * @returns the options as the host takes them
+     */
+    static pick_options_to_wire(options: PickOptions): JsonObject {
+        const params: JsonObject = {
+            kind: options.kind ?? "files",
+            multiple: options.is_multiple === true,
+        };
+        if (options.list_types !== undefined) {
+            params["types"] = [...options.list_types];
+        }
+        if (options.prompt !== undefined) {
+            params["prompt"] = options.prompt;
+        }
+        return params;
     }
 }

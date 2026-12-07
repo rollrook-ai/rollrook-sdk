@@ -651,6 +651,114 @@ export interface ModelProgress {
     total: number;
 }
 
+/** The pages of RollRook's own the stage shows today; new ones may come, so `StagePageFocus.page` is a string. */
+export type KnownStagePage =
+    | "rookmaster"
+    | "mail"
+    | "calendar"
+    | "settings"
+    | "mixer"
+    | "agent"
+    | "plugin";
+
+/** An app's window in front of the stage. */
+export interface StageWindowFocus {
+    kind: "window";
+    /** The app's bundle identifier, or undefined for an app without one. */
+    bundle_id: string | undefined;
+    app_name: string;
+    /** The window's title, given only to a plugin granted `stage:window-titles`. */
+    title: string | undefined;
+}
+
+/** One of RollRook's own pages in front of the stage. */
+export interface StagePageFocus {
+    kind: "page";
+    /** One of `KnownStagePage`, or a page newer than this SDK. */
+    page: string;
+    /** The agent an `agent` page shows. */
+    agent_id: string | undefined;
+    /** The plugin whose sidebar view a `plugin` page shows. */
+    plugin_id: string | undefined;
+    /** That sidebar view. */
+    view_id: string | undefined;
+}
+
+/** The stage open with nothing in front of it. */
+export interface StageEmptyFocus {
+    kind: "stage";
+}
+
+/** No stage open, or every stage minimized. */
+export interface StageNoFocus {
+    kind: "none";
+}
+
+/**
+ * What is in front of RollRook's stage: an app's window, one of RollRook's
+ * pages, the stage with nothing in front, or no stage at all. Needs
+ * `stage:focus`; arrives as `stage.focus` each time it changes.
+ */
+export type StageFocus = StageWindowFocus | StagePageFocus | StageEmptyFocus | StageNoFocus;
+
+/** An app installed on the Mac, as `apps.list` finds it. */
+export interface InstalledApp {
+    name: string;
+    bundle_id: string;
+    /** The app bundle's path. */
+    path: string;
+}
+
+/** An app producing sound now. */
+export interface SoundingApp {
+    bundle_id: string;
+    name: string;
+}
+
+/** Which apps other than RollRook produce sound, as `audio.activity` gives it. */
+export interface AudioActivity {
+    /** Whether any of them does. */
+    is_playing: boolean;
+    list_apps: SoundingApp[];
+}
+
+/** A file or folder the user picked for the plugin, which it may read until it lets it go. */
+export interface FileGrant {
+    /** The grant's id, for `files.list_grant`, `files.grant_url` and `files.revoke_grant`. */
+    id: string;
+    /** The file's or folder's name. */
+    name: string;
+    is_directory: boolean;
+}
+
+/** One entry inside a granted folder. */
+export interface GrantEntry {
+    /** Its path inside the grant, `/` between folders; `""` for a granted file itself. */
+    path: string;
+    name: string;
+    is_directory: boolean;
+    size: number;
+}
+
+/** What `files.list_grant` found. */
+export interface GrantListing {
+    list_entries: GrantEntry[];
+    /** Whether there was more than one call gives. */
+    is_truncated: boolean;
+}
+
+/** What the open panel `files.pick` shows offers. */
+export interface PickOptions {
+    /** Files (the default) or a folder. */
+    kind?: "files" | "folder";
+    /** Whether several may be picked. */
+    is_multiple?: boolean;
+    /** The files offered, as type identifiers (`public.audio`) or extensions (`mp3`); every file when left out. */
+    list_types?: string[];
+    /** The panel's button. */
+    prompt?: string;
+}
+
 /** The events RollRook delivers, by name, with their payloads. */
 export interface EventMap {
     "theme": Theme;
@@ -673,6 +781,8 @@ export interface EventMap {
     "models.policy": ModelPolicy;
     "models.token": ModelToken;
     "models.done": ModelDone;
+    "stage.focus": StageFocus;
+    "audio.activity": AudioActivity;
 }
 
 /** The name of an event RollRook delivers. */

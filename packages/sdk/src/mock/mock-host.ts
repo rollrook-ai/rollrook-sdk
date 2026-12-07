@@ -12,6 +12,7 @@ import { Wire } from "../wire.js";
 import { MockBrowser } from "./mock-browser.js";
 import { MockModels } from "./mock-models.js";
 import { MockSamples } from "./samples.js";
+import { MockStage } from "./mock-stage.js";
 import { MockToolbar } from "./toolbar.js";
 
 /** How the mock host is set up. */
@@ -152,6 +153,7 @@ export class MockHost {
     private readonly list_tracks: JsonObject[];
     private readonly browser: MockBrowser;
     private readonly models: MockModels;
+    private readonly stage: MockStage;
     private readonly list_added_people: JsonObject[] = [];
     private readonly on_window_message = (event: MessageEvent): void => this.receive_window_message(event);
     private popover: HTMLElement | undefined = undefined;
@@ -187,6 +189,10 @@ export class MockHost {
             (name: string, payload: JsonValue) => this.emit(name, payload),
             (action: () => void, delay_ms: number) => this.later(action, delay_ms),
             (kind: string) => this.set_permissions === undefined || this.set_permissions.has(`${MockHost.MODELS_PREFIX}${kind}`),
+        );
+        this.stage = new MockStage(
+            `${MockHost.STORAGE_PREFIX}/${this.plugin_id}/grants`,
+            (name: string, payload: JsonValue) => this.emit(name, payload),
         );
         this.channel = typeof BroadcastChannel === "function"
             ? new BroadcastChannel(`${MockHost.STORAGE_PREFIX}/${this.plugin_id}`)
@@ -311,6 +317,30 @@ export class MockHost {
         if (typeof receiver === "function") {
             receiver(name, payload);
         }
+    }
+
+    /**
+     * Put another window or page in front of the stage, as the user would in
+     * RollRook; `stage.focus` is sent when what the plugin sees changes.
+     *
+     * @param focus - the focus in wire form: `{ kind: "window", bundleId, appName, title }`,
+     *   `{ kind: "page", page }`, `{ kind: "stage" }` or `{ kind: "none" }`
+     */
+    set_focus(focus: JsonObject): void {
+        this.stage.change_focus(focus, this.is_granted("stage:window-titles"));
+    }
+
+    /**
+     * Say which apps make sound now; `audio.activity` is sent when it changes.
+     *
+     * @param list_apps - the apps, each `{ bundleId, name }`
+     */
+    set_audio_activity(list_apps: JsonObject[]): void {
+        this.stage.change_activity(list_apps);
+    }
+
+    private is_granted(permission: string): boolean {
+        return this.set_permissions === undefined || this.set_permissions.has(permission);
     }
 
     /**
@@ -536,7 +566,11 @@ export class MockHost {
                 MockHost.string_param(params, "id");
                 this.toolbar?.toast("RollRook would show this event on its calendar");
                 return {};
-            default:
+            default: {
+                const stage_reply = this.stage.handle(method, params, { is_title_granted: this.is_granted("stage:window-titles") });
+                if (stage_reply !== undefined) {
+                    return stage_reply;
+                }
                 if (method.startsWith("browser.")) {
                     return this.browser.handle(method, params);
                 }
@@ -544,6 +578,7 @@ export class MockHost {
                     return this.models.handle(method, params);
                 }
                 throw new Error(`unknown: no method ${method}`);
+            }
         }
     }
 
@@ -688,7 +723,18 @@ export class MockHost {
     }
 
     /** What the mock, as the RollRook it stands for, can do beyond protocol 1's first calls. */
-    static readonly LIST_FEATURES = ["raven.pictures", "files.bytes", "browser", "models", "calendar.events", "people.add"];
+    static readonly LIST_FEATURES = [
+        "raven.pictures",
+        "files.bytes",
+        "browser",
+        "models",
+        "calendar.events",
+        "people.add",
+        "stage.focus",
+        "apps",
+        "audio.activity",
+        "files.pick",
+    ];
 
     private change_theme(): void {
         this.publish_theme();
@@ -765,7 +811,15 @@ export class MockHost {
             people: "people.read",
             browser: "browser",
         };
+        if (method === "audio.activity") {
+            if (!this.is_granted("audio:activity") && !this.is_granted("audio")) {
+                throw new Error("permission: audio.activity needs the audio:activity permission");
+            }
+            return;
+        }
         const map_method_needed: Record<string, string> = {
+            "stage.focus": "stage:focus",
+            "apps.list": "apps:list",
             "people.add": "people.write",
             "calendar.events": "calendar.read",
             "calendar.openEvent": "calendar.read",

@@ -56,11 +56,13 @@ export class AssetsApi {
 
     /**
      * @param bundle_id - an app's bundle identifier, e.g. `com.apple.Music`
+     * @param size - the side in points, drawn at twice that in pixels; 32 when left out
      * @returns the URL of the app's icon, a PNG
      */
-    app_icon(bundle_id: string): string {
+    app_icon(bundle_id: string, size?: number): string {
         if (Bridge.is_native()) {
-            return `${AssetsApi.SCHEME}app-icon/${encodeURIComponent(bundle_id)}.png`;
+            const query = size === undefined ? "" : `?size=${Math.round(size)}`;
+            return `${AssetsApi.SCHEME}app-icon/${encodeURIComponent(bundle_id)}.png${query}`;
         }
         const letter = (bundle_id.split(".").at(-1) ?? "?").charAt(0).toUpperCase();
         return AssetsApi.data_url(
