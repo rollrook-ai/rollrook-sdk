@@ -41,7 +41,7 @@ Required: `id`, `name`, `version`, and `views` or `main`. Everything else is opt
   - `footbar`: an item of the footbar, 24 points high; `width` in points, or `"fill"` to take the room left; `align` `leading` (default) or `trailing`; `order`, a number, lower first.
   - `popover`: opened only by `ui.popover` from another of the plugin's views, anchored to it; `width` and `height` in points.
   - `settings`: the plugin's own settings page, shown in Settings under Plugins below the plugin's row and the settings RollRook draws for it; `height` in points (320 when not given). At most one per plugin.
-  - `background`: a page shown nowhere. While the plugin is on, RollRook keeps one instance of it loaded, hidden (`instanceId` `<viewId>@background`), so calendar moves and the assistant's tools reach the plugin when none of its views shows; its timers are not slowed while hidden. No fields. At most one per plugin.
+  - `background`: a page shown nowhere. While the plugin is on, RollRook keeps one instance of it loaded, hidden (`instanceId` `<viewId>@background`), so calendar moves and the assistant's tools reach the plugin when none of its views shows; its timers are not slowed while hidden, and it may start media without a click, so it can play sound while no view shows. No fields. At most one per plugin.
   A plugin shows in at least one dock, sidebar or footbar view.
 - `main` (older form): a page shown as one `dock` view, `id` `main`, titled with the plugin's name. Ignored when `views` is given.
 - `settings`: settings RollRook draws for the plugin in Settings, under Plugins, each with a `key`, a `type` (`string`, `number`, `boolean`, `enum` with `options: [{ value, title }]`, or `json` for a value the plugin edits itself in a view of its own), a `title`, a `default`, and for numbers `min`, `max`, `step`. A `json` setting is not drawn; the others are. A setting that needs more than a field (a list to edit, a search) is a `json` setting the plugin's `settings` view edits.
@@ -55,6 +55,10 @@ Required: `id`, `name`, `version`, and `views` or `main`. Everything else is opt
   - `people.write`: add people to People (`people.add`), as the user does there;
   - `calendar.read`: read the events of the calendars on the Mac, with their guests, and show one of them on RollRook's calendar page;
   - `browser`: run a Chrome of the plugin's own, apart from the user's (below, under The plugin's browser);
+  - `stage:focus`: know what is in front of the stage, an app's window (its app) or one of RollRook's pages (below, under The stage's front);
+  - `stage:window-titles`: with `stage:focus`, the front window's title as well;
+  - `apps:list`: list the apps installed on the Mac (`apps.list`);
+  - `audio:activity`: know which apps produce sound (`audio.activity`), without the rest of the mixer; `audio` grants it too;
   - `models:<kind>`: use RollRook's local models of a kind (`models:speech-to-text`, `models:llm`), below under Local models;
   - `net:<host>`: reach that host over https and secure websockets, from the page itself (fetch, WebSocket, pictures, media, fonts, styles, frames) and through `net.fetch`; `net:*.<domain>` takes the domain's subdomains, not the domain itself; `net:*` takes every site, and is shown to the user as reaching any website.
 
@@ -108,7 +112,7 @@ Only the page's own main frame, served from `rollrook-plugin://<id>/`, may call:
 
 The promise resolves with the method's result, always a JSON object, or rejects with an error whose message begins with a code: `permission:` (not granted), `invalid:` (bad parameters), `unknown:` (no such method), `failed:` (it could not be done).
 
-Before the page's own scripts run, RollRook sets `window.__rollrook = { protocol, pluginId, pluginVersion, appVersion, viewId, slot, instanceId, theme, features }` and a `<style id="rollrook-theme">` on `:root` with the theme's CSS variables, which it rewrites when the theme changes. `features` lists what this RollRook can do that came after protocol 1's first calls, so a page can tell before calling: `raven.pictures`, `files.bytes`, `browser`, `models`, `calendar.events` and `people.add` (an older RollRook lists fewer, or has no `features`). It delivers events by calling `window.__rollrookEvent(name, payload)`, which the SDK defines as it loads; RollRook sends no event before the page has loaded.
+Before the page's own scripts run, RollRook sets `window.__rollrook = { protocol, pluginId, pluginVersion, appVersion, viewId, slot, instanceId, theme, features }` and a `<style id="rollrook-theme">` on `:root` with the theme's CSS variables, which it rewrites when the theme changes. `features` lists what this RollRook can do that came after protocol 1's first calls, so a page can tell before calling: `raven.pictures`, `files.bytes`, `browser`, `models`, `calendar.events`, `people.add`, `stage.focus`, `apps`, `audio.activity` and `files.pick` (an older RollRook lists fewer, or has no `features`). It delivers events by calling `window.__rollrookEvent(name, payload)`, which the SDK defines as it loads; RollRook sends no event before the page has loaded.
 
 ### Methods
 
@@ -126,6 +130,10 @@ Before the page's own scripts run, RollRook sets `window.__rollrook = { protocol
 | `files.readBytes` | `{ path, offset?, length? }`, `length` at most 16 MB (the rest of the file, up to that, when left out) | `{ base64, size }`, `size` the whole file's | |
 | `files.writeBytes` | `{ path, base64, append? }`, missing folders made | `{ size }`, the file's size after | |
 | `files.stat` | `{ path }` | `{ exists, isDirectory, size, modifiedAt }`, `modifiedAt` ISO 8601 or `null` | |
+| `files.pick` | `{ kind, multiple, types?, prompt? }`: below, under Picked files | `{ grants: [{ id, name, isDirectory }] }`, none when cancelled | |
+| `files.grants` | | `{ grants }`, every grant the plugin holds | |
+| `files.listGrant` | `{ id, path?, recursive? }` | `{ entries: [{ path, name, isDirectory, size }], isTruncated }` | |
+| `files.revokeGrant` | `{ id }` | `{}` | |
 | `settings.get` | | `{ values }`, each key its value or its default | |
 | `settings.set` | `{ key, value }`, checked against its type | `{}` | |
 | `ui.toast` | `{ text }` | `{}` | |
@@ -156,6 +164,9 @@ Before the page's own scripts run, RollRook sets `window.__rollrook = { protocol
 | `audio.update` | `{ target, settings }`, `settings` any of a track's settings | `{}` | `audio` |
 | `audio.reset` | `{ target }` | `{}` | `audio` |
 | `audio.meters` | `{ isOn }`: send `audio.levels` while on and the view shows | `{}` | `audio` |
+| `audio.activity` | | `{ isPlaying, apps: [{ bundleId, name }] }`: the apps other than RollRook producing sound now | `audio:activity` or `audio` |
+| `stage.focus` | | below, under The stage's front | `stage:focus` |
+| `apps.list` | | `{ apps: [{ name, bundleId, path }] }`, by name | `apps:list` |
 | `video.togglePicture` | `{ sessionId, tabId }` | `{}` | `video` |
 | `people.list` | | `{ people: [{ id, name, addresses }] }`, by name; `id` stays the same while the person is kept | `people.read` |
 | `people.add` | `{ name, addresses }` | `{ id }`, the new person's; asks nothing | `people.write` |
@@ -186,6 +197,8 @@ Values:
 | `raven.turn` | `{ conversationId, isRunning, answer }` as a conversation the plugin started changes |
 | `audio.tracks` | `{ tracks }` when a track comes, goes or changes (`audio`) |
 | `audio.levels` | `{ levels: [{ key, left, right }] }`, about 30 times a second while meters are on and the view shows; `key` is `app:<bundleId>` or `tab:<sessionId>:<tabId>`, levels 0–1 peaks (`audio`) |
+| `audio.activity` | as `audio.activity`'s result, when an app starts or stops producing sound (`audio:activity` or `audio`) |
+| `stage.focus` | as `stage.focus`'s result, when what is in front changes (`stage:focus`) |
 | `usage.changed` | as `usage.list`'s result, after each read (`agents.read`) |
 | `calendar.open` | `{ id }` when the user clicks the plugin's item on the calendar (`contributes.calendar`) |
 | `calendar.move` | `{ id, start?, end?, due? }` when the user drags the plugin's item to a new time (`contributes.calendar`) |
@@ -203,7 +216,7 @@ The theme is `{ isDark, isHighContrast, colors }`, `colors` holding `background`
 
 - `rollrook-asset://harness/<claude|codex|agy>.png`: each code agent's mark, in its colors;
 - `rollrook-asset://icon/<name>.svg`: RollRook's interface icons (those of Lucide's it ships, by Lucide's names), drawn in `currentColor`;
-- `rollrook-asset://app-icon/<bundleId>.png`: an app's icon;
+- `rollrook-asset://app-icon/<bundleId>.png`: an app's icon, 32 points (64 pixels) square; `?size=<points>` (16 to 256) draws it at another size, at twice that in pixels. RollRook draws each icon and size once and keeps it;
 - `rollrook-asset://person/<id>.png`: the photo of a person in People, by the id `people.list` gives, to a plugin granted `people.read`; not found for a person without one.
 
 ### Files as bytes
@@ -213,6 +226,31 @@ The theme is `{ isDark, isHighContrast, colors }`, `colors` holding `background`
 ### Calendar events
 
 `calendar.events({ start, end })` gives the events of every calendar on the Mac that overlap the span, as RollRook's calendar page shows them: `{ id, title, start, end, isAllDay, calendar, calendarColor, location, notes, url, organizer, attendees: [{ name, address, status }], isRecurring }`; times ISO 8601 with the Mac's offset, `calendarColor` `#rrggbb`, `status` one of `accepted`, `declined`, `tentative`, `pending`, `unknown`; at most 2000 events, a span of at most 366 days. Nothing is written. `calendar.openEvent({ id })` shows the calendar page at that event with it opened.
+
+### The stage's front
+
+`stage.focus()` tells a plugin granted `stage:focus` what is in front of the stage the user works in (the one whose window or page last changed or was clicked; with one stage open, that one):
+
+- `{ kind: "window", bundleId, appName, title }`: an app's window; `bundleId` `null` for an app without one; `title` only for a plugin also granted `stage:window-titles`, left out otherwise;
+- `{ kind: "page", page, agentId, pluginId, viewId }`: one of RollRook's own pages, `page` one of `rookmaster`, `mail`, `calendar`, `settings`, `mixer`, `agent` (with `agentId`) and `plugin` (a plugin's sidebar view, with `pluginId` and `viewId`); new pages may come;
+- `{ kind: "stage" }`: the stage open with nothing in front of it;
+- `{ kind: "none" }`: no stage open, or every stage minimized.
+
+RollRook sends `stage.focus` with the same value to each loaded view of the plugin whenever it changes, and only then: a change the plugin cannot see (another window's title, for a plugin without `stage:window-titles`) sends nothing, and neither does going back and forth within one frame. Nothing is polled: the value follows the stage's own state.
+
+### Installed apps and sound
+
+`apps.list()` (`apps:list`) gives every app the Mac's Spotlight index knows, `{ name, bundleId, path }` by name, read when called and kept by RollRook for a minute; where Spotlight has none, the Applications folders are read instead. Show their icons with `rollrook-asset://app-icon/<bundleId>.png?size=<points>`, which loads only as the page shows it.
+
+`audio.activity()` (`audio:activity`, or `audio`) gives which apps other than RollRook produce sound now, `{ isPlaying, apps: [{ bundleId, name }] }`, from Core Audio's own word that each app's output started or stopped: no meter is read, and it works whether the mixer is on or off. `audio.activity` arrives each time that changes. An app counts while its output runs, which some apps keep a few seconds past their last sound.
+
+### Picked files
+
+A plugin reads files outside its data folder only where the user picked them for it. `files.pick({ kind, multiple, types, prompt })` shows an open panel attached to the view's stage: `kind` `files` (the default) or `folder`; `multiple` to allow several; `types` the files offered, as type identifiers (`public.audio`) or extensions (`mp3`), every file when left out; `prompt` the panel's button. It is refused from a background view. Each item picked becomes a grant, `{ id, name, isDirectory }`, which RollRook keeps as a bookmark beside the plugin's storage (`grants.json`), so it outlasts a relaunch and follows the file when it moves; none is made when the user cancels. `files.grants()` lists them; `files.revokeGrant({ id })` lets one go.
+
+`files.listGrant({ id, path, recursive })` lists a granted folder, or a folder inside it at `path`, going into its folders with `recursive`: `{ entries: [{ path, name, isDirectory, size }], isTruncated }`, each `path` relative to the grant, hidden files left out, at most 10,000 entries (`isTruncated` then true). A granted file lists as itself, `path` `""`.
+
+The page reads a grant's files at `rollrook-plugin://<id>/.rollrook/grants/<grantId>/<path>` (each part percent-encoded; the grant's own address for a granted file), from its own origin, so `<audio>`, `<video>`, `<img>`, `fetch` and Web Audio take them as they take the plugin's own files. RollRook answers range requests with only the bytes asked for, so media seek and stream without the whole file being read. A path that leaves the grant, or a grant let go, is not found. `.rollrook/` is RollRook's: a plugin's own files there are not served.
 
 ## The plugin's browser
 
