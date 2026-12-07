@@ -7,7 +7,7 @@ import { ContextApi } from "../context.js";
 import { Events } from "../events.js";
 import { StorageApi } from "../storage.js";
 import { ThemeApi } from "../theme.js";
-import type { CalendarItem, CalendarMove, JsonObject, JsonValue, RavenAnswer, ToolPhase, ViewSlot } from "../types.js";
+import type { CalendarItem, CalendarMove, JsonObject, JsonValue, RavenAnswer, ToolPhase, ViewGroup, ViewSlot } from "../types.js";
 import { Wire } from "../wire.js";
 import { MockBrowser } from "./mock-browser.js";
 import { MockModels } from "./mock-models.js";
@@ -33,6 +33,8 @@ export interface MockHostOptions {
     show_toolbar?: boolean;
     /** The RollRook version the mock reports. */
     app_version?: string;
+    /** The window group the view shows in as a tab; null, the default, for a view outside any group. */
+    group?: ViewGroup | null;
 }
 
 /** A view of the manifest, as the mock reads it. */
@@ -169,12 +171,14 @@ export class MockHost {
     private conversation_count = 0;
     private reported_width: number | undefined = undefined;
     private shown_context: { title: string; detail: string } | undefined = undefined;
+    private group: ViewGroup | null;
 
     private constructor(options: MockHostOptions) {
         const manifest = Wire.is_record(options.manifest) ? options.manifest : {};
         this.plugin_id = typeof manifest["id"] === "string" ? manifest["id"] : "dev.plugin";
         this.plugin_version = typeof manifest["version"] === "string" ? manifest["version"] : "0.0.0";
         this.app_version = options.app_version ?? "0.7.0";
+        this.group = options.group ?? null;
         this.instance_id = `mock-${Math.random().toString(36).slice(2, 10)}`;
         this.list_views = MockHost.read_views(manifest);
         this.view = MockHost.pick_view(this.list_views, options.view_id);
@@ -328,6 +332,22 @@ export class MockHost {
      */
     set_focus(focus: JsonObject): void {
         this.stage.change_focus(focus, this.is_granted("stage:window-titles"));
+    }
+
+    /**
+     * Move the view's tab to another window group, or rename its group, as
+     * the user would in RollRook: the context's `group` changes and
+     * `view.group` is sent.
+     *
+     * @param group - the window group the tab is in now
+     */
+    move_to_group(group: ViewGroup): void {
+        this.group = { id: group.id, name: group.name };
+        const context: unknown = Reflect.get(globalThis, ContextApi.GLOBAL_NAME);
+        if (Wire.is_record(context)) {
+            context["group"] = { ...this.group };
+        }
+        this.emit("view.group", { group: { ...this.group } });
     }
 
     /**
@@ -719,6 +739,7 @@ export class MockHost {
             instanceId: this.instance_id,
             theme: this.theme(),
             features: [...MockHost.LIST_FEATURES],
+            group: this.group === null ? null : { ...this.group },
         };
     }
 
@@ -734,6 +755,7 @@ export class MockHost {
         "apps",
         "audio.activity",
         "files.pick",
+        "view.group",
     ];
 
     private change_theme(): void {

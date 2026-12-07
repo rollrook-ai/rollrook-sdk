@@ -149,6 +149,8 @@ export type {
     UsageLimit,
     UsageSeverity,
     UsageSnapshot,
+    ViewGroup,
+    ViewGroupChange,
     ViewOpen,
     ViewSlot,
     VisibilityChange,

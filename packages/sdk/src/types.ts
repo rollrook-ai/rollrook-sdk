@@ -50,6 +50,25 @@ export interface PluginContext {
     /** This instance of the view; a footbar view on two displays runs twice. */
     instance_id: string;
     theme: Theme;
+    /**
+     * The window group a sidebar view shows in as a tab; null in every other
+     * place, and from a RollRook that predates groups. Kept current as the
+     * `view.group` event arrives.
+     */
+    group: ViewGroup | null;
+}
+
+/** A window group of RollRook's stage that a sidebar view shows in as a tab. */
+export interface ViewGroup {
+    /** Stays the same while the group is kept. */
+    id: string;
+    /** The group's name as the user sees it. */
+    name: string;
+}
+
+/** The `view.group` event: the view's tab moved to another window group, or its group was renamed. */
+export interface ViewGroupChange {
+    group: ViewGroup;
 }
 
 /** One entry of a folder in the plugin's data. */
@@ -772,6 +791,7 @@ export interface EventMap {
     "calendar.open": CalendarOpen;
     "calendar.move": CalendarMove;
     "view.open": ViewOpen;
+    "view.group": ViewGroupChange;
     "browser.state": BrowserStateChange;
     "browser.page": BrowserPageChange;
     "browser.console": BrowserConsoleMessage;

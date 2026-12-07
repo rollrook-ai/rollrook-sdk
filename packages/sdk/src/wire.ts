@@ -65,6 +65,8 @@ import type {
     UsageLimit,
     UsageSeverity,
     UsageSnapshot,
+    ViewGroup,
+    ViewGroupChange,
     ViewOpen,
     ViewSlot,
     VisibilityChange,
@@ -268,6 +270,19 @@ export class Wire {
             slot: Wire.one_of(record, "slot", Wire.LIST_SLOTS),
             instance_id: Wire.string(record, "instanceId", "context"),
             theme: Wire.theme(record["theme"]),
+            group: record["group"] === undefined || record["group"] === null ? null : Wire.view_group(record["group"]),
+        };
+    }
+
+    /**
+     * @param raw - a window group as the host sends it
+     * @returns the group
+     */
+    static view_group(raw: unknown): ViewGroup {
+        const record = Wire.record(raw, "group");
+        return {
+            id: Wire.string(record, "id", "group"),
+            name: Wire.string(record, "name", "group"),
         };
     }
 
@@ -643,6 +658,17 @@ export class Wire {
         const state = record["state"];
         return {
             state: state === undefined || !Wire.is_json(state) ? null : state,
+        };
+    }
+
+    /**
+     * @param raw - the `view.group` payload
+     * @returns the window group the view's tab is now in
+     */
+    static view_group_change(raw: unknown): ViewGroupChange {
+        const record = Wire.record(raw, "view.group");
+        return {
+            group: Wire.view_group(record["group"]),
         };
     }
 
