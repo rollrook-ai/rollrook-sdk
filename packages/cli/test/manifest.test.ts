@@ -90,6 +90,14 @@ describe("ManifestValidator", () => {
         expect(errors_of({ ...VALID, permissions: ["browser", "models:speech-to-text", "models:llm", "calendar.read", "people.write"] })).toEqual([]);
     });
 
+    it("accepts the stage's focus, window titles, installed apps and sound activity", () => {
+        expect(errors_of({ ...VALID, permissions: ["stage:focus", "stage:window-titles", "apps:list", "audio:activity"] })).toEqual([]);
+    });
+
+    it("refuses a stage permission RollRook does not know", () => {
+        expect(errors_of({ ...VALID, permissions: ["stage:windows"] })).toEqual(["permissions"]);
+    });
+
     it("refuses a model kind RollRook does not know", () => {
         const report = ManifestValidator.check({ ...VALID, permissions: ["models:embedding", "models:"] });
         const list_errors = report.list_problems.filter((problem) => problem.severity === "error");
