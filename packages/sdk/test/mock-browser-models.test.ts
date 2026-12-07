@@ -68,11 +68,15 @@ describe("MockHost browser", () => {
     it("launches, opens pages, and keeps cookies by name", async () => {
         install();
         const list_events: string[] = [];
-        const off_state = events.on("browser.state", (change) => list_events.push(`state:${change.is_running}`));
+        const off_state = events.on("browser.state", (change) => list_events.push(`state:${change.is_running}${change.is_hidden ? ":hidden" : ""}`));
         const off_page = events.on("browser.page", (change) => list_events.push(`page:${change.kind}`));
-        await expect(browser.status()).resolves.toEqual({ is_installed: true, is_running: false });
+        await expect(browser.status()).resolves.toEqual({ is_installed: true, is_running: false, is_hidden: false });
         await expect(browser.open("https://meet.google.com/")).rejects.toThrow(/not running/);
-        await browser.launch({ camera: "camera.png" });
+        await expect(browser.hide()).rejects.toThrow(/not running/);
+        await browser.launch({ camera: "camera.png", is_hidden: true });
+        await expect(browser.status()).resolves.toEqual({ is_installed: true, is_running: true, is_hidden: true });
+        await browser.bring_forward();
+        await browser.hide();
         const page_id = await browser.open("https://meet.google.com/abc-defg-hij", { is_background: true });
         await expect(browser.evaluate(page_id, "document.title")).resolves.toBeNull();
         await expect(browser.pages()).resolves.toHaveLength(1);
@@ -81,7 +85,7 @@ describe("MockHost browser", () => {
         await expect(browser.clear_cookies(["google.com"])).resolves.toBe(2);
         await expect(browser.cookies({ list_domains: ["google.com"] })).resolves.toEqual([]);
         await browser.stop();
-        expect(list_events).toEqual(["state:true", "page:opened", "page:closed", "state:false"]);
+        expect(list_events).toEqual(["state:true:hidden", "state:true", "state:true:hidden", "page:opened", "page:closed", "state:false"]);
         await expect(browser.evaluate(page_id, "1")).rejects.toThrow(/no page/);
         off_state();
         off_page();

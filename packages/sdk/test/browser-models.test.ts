@@ -147,7 +147,7 @@ describe("browser", () => {
         const list_messages = install_handler((message) => {
             switch (message.method) {
                 case "browser.status":
-                    return { isInstalled: true, isRunning: false };
+                    return { isInstalled: true, isRunning: true, isHidden: true };
                 case "browser.pages":
                     return { pages: [{ pageId: "t1", url: "https://meet.google.com/", title: "Meet" }] };
                 case "browser.open":
@@ -164,8 +164,8 @@ describe("browser", () => {
                     return {};
             }
         });
-        await expect(browser.status("secretary")).resolves.toEqual({ is_installed: true, is_running: false });
-        await browser.launch({ profile: "secretary", camera: "camera.png" });
+        await expect(browser.status("secretary")).resolves.toEqual({ is_installed: true, is_running: true, is_hidden: true });
+        await browser.launch({ profile: "secretary", camera: "camera.png", is_hidden: true });
         await browser.set_camera("camera.png");
         await expect(browser.pages()).resolves.toEqual([{ page_id: "t1", url: "https://meet.google.com/", title: "Meet" }]);
         await expect(browser.open("about:blank", { is_background: true })).resolves.toBe("t2");
@@ -189,11 +189,12 @@ describe("browser", () => {
         await expect(browser.clear_cookies(["zoom.us"], "secretary")).resolves.toBe(4);
         await browser.focus("t2");
         await browser.bring_forward();
+        await browser.hide("secretary");
         await browser.close("t2");
         await browser.stop("secretary");
         expect(list_messages).toEqual([
             { method: "browser.status", params: { profile: "secretary" } },
-            { method: "browser.launch", params: { profile: "secretary", camera: "camera.png" } },
+            { method: "browser.launch", params: { profile: "secretary", camera: "camera.png", isHidden: true } },
             { method: "browser.setCamera", params: { camera: "camera.png" } },
             { method: "browser.pages", params: {} },
             { method: "browser.open", params: { url: "about:blank", isBackground: true } },
@@ -222,6 +223,7 @@ describe("browser", () => {
             { method: "browser.clearCookies", params: { profile: "secretary", domains: ["zoom.us"] } },
             { method: "browser.focus", params: { pageId: "t2" } },
             { method: "browser.bringForward", params: {} },
+            { method: "browser.hide", params: { profile: "secretary" } },
             { method: "browser.close", params: { pageId: "t2" } },
             { method: "browser.stop", params: { profile: "secretary" } },
         ]);
@@ -234,12 +236,12 @@ describe("browser", () => {
         events.on("browser.page", handler);
         events.on("browser.console", handler);
         events.on("browser.binding", handler);
-        events.dispatch("browser.state", { profile: "default", isRunning: true });
+        events.dispatch("browser.state", { profile: "default", isRunning: true, isHidden: true });
         events.dispatch("browser.page", { profile: "default", pageId: "t1", kind: "changed", url: "https://a.example/", title: "A" });
         events.dispatch("browser.console", { pageId: "t1", level: "error", text: "boom" });
         events.dispatch("browser.binding", { pageId: "t1", name: "__emit", payload: { type: "tiles", list_tiles: [] } });
         expect(handler.mock.calls.map((call: unknown[]) => call[0])).toEqual([
-            { profile: "default", is_running: true },
+            { profile: "default", is_running: true, is_hidden: true },
             { profile: "default", page_id: "t1", kind: "changed", url: "https://a.example/", title: "A" },
             { page_id: "t1", level: "error", text: "boom" },
             { page_id: "t1", name: "__emit", payload: { type: "tiles", list_tiles: [] } },

@@ -777,6 +777,7 @@ export class Wire {
         return {
             is_installed: Wire.boolean(record, "isInstalled", "browser.status reply"),
             is_running: Wire.boolean(record, "isRunning", "browser.status reply"),
+            is_hidden: record["isHidden"] === true,
         };
     }
 
@@ -852,6 +853,7 @@ export class Wire {
         return {
             profile: Wire.string(record, "profile", "browser.state"),
             is_running: Wire.boolean(record, "isRunning", "browser.state"),
+            is_hidden: record["isHidden"] === true,
         };
     }
 

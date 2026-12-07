@@ -220,6 +220,8 @@ A plugin granted `browser` can run Google Chrome as a browser of its own: the us
 
 - shows a stand-in camera and microphone to every page: the camera shows a picture the plugin gives (a PNG in its data folder, scaled to fill 1280 × 720 and drawn as it is, so draw it the right way round), black until it does, and the microphone is silent; pages never reach the Mac's camera or microphone, and never ask for them;
 - plays no sound (`--mute-audio`), and keeps pages behind other windows running at full speed;
+- opens no window of its own: windows come only with the pages the plugin opens;
+- can run hidden (`isHidden` at launch, or `browser.hide`), as Hide in an app's menu hides it: none of its windows shows or takes focus, and when Chrome unhides itself to open a window or tab, RollRook hides it again at once (a window may show for a frame or two). Its pages keep their timers, media and WebRTC running at full speed, but Chrome may report them hidden (`document.visibilityState`) and stop painting them, so `requestAnimationFrame` may stop. It is shown again when the plugin brings it forward (`browser.bringForward`, `browser.focus`, or `browser.open` without `isBackground`) or when the user brings it forward from the Dock or the app switcher;
 - is left out of RollRook's mixer, though it shares Chrome's bundle id with the user's Chrome;
 - quits when the plugin is turned off or removed and when RollRook quits.
 
@@ -227,16 +229,17 @@ A running instance of the profile's folder started without those flags (by hand,
 
 | Method | Params | Result |
 |---|---|---|
-| `browser.status` | `{ profile? }` | `{ isInstalled, isRunning }`; `isInstalled` false when Chrome is not in Applications |
-| `browser.launch` | `{ profile?, camera? }`: `camera` a PNG's path in the data folder | `{}`, once its pages can be opened; nothing more when it runs already |
+| `browser.status` | `{ profile? }` | `{ isInstalled, isRunning, isHidden }`; `isInstalled` false when Chrome is not in Applications |
+| `browser.launch` | `{ profile?, camera?, isHidden? }`: `camera` a PNG's path in the data folder; `isHidden` to start it hidden | `{}`, once its pages can be opened; nothing more when RollRook runs it already, hidden or shown as it is |
 | `browser.setCamera` | `{ profile?, camera }` | `{}`: the picture pages get from the next time they start the camera |
 | `browser.stop` | `{ profile? }` | `{}`, once it has quit |
 | `browser.pages` | `{ profile? }` | `{ pages: [{ pageId, url, title }] }`, its open pages |
-| `browser.open` | `{ profile?, url, isBackground? }`: `url` http, https or `about:blank` | `{ pageId }`: a new window, behind the user's with `isBackground`, else in front with the browser brought forward |
+| `browser.open` | `{ profile?, url, isBackground? }`: `url` http, https or `about:blank` | `{ pageId }`: a new window, behind the user's with `isBackground` (and out of sight while the browser is hidden), else in front with the browser brought forward |
 | `browser.navigate` | `{ pageId, url }` | `{}` |
 | `browser.close` | `{ pageId }` | `{}` |
 | `browser.focus` | `{ pageId }` | `{}`: the page's window in front, the browser brought forward |
-| `browser.bringForward` | `{ profile? }` | `{}`: the browser's windows in front of the user's |
+| `browser.bringForward` | `{ profile? }` | `{}`: the browser's windows in front of the user's, unhiding it |
+| `browser.hide` | `{ profile? }` | `{}`: the browser hidden until it is brought forward; `failed:` while it does not run |
 | `browser.evaluate` | `{ pageId, expression, timeout? }`, `timeout` in seconds (10 by default, at most 120) | `{ value }`: the expression's value in the page, a promise awaited, as JSON (`null` for what is not); `failed:` with the page's exception |
 | `browser.addScript` | `{ pageId, source }` | `{ scriptId }`: runs before the page's own scripts in every document the page loads from then on, in every frame of it |
 | `browser.addBinding` | `{ pageId, name, record?, forward? }` | `{}`: below |
@@ -260,7 +263,7 @@ Files are kept open while the page is, and closed when it closes or the browser 
 
 | Event | Payload |
 |---|---|
-| `browser.state` | `{ profile, isRunning }` as the browser starts or quits, the user's quitting it included |
+| `browser.state` | `{ profile, isRunning, isHidden }` as the browser starts or quits, the user's quitting it included, and as it is hidden or shown |
 | `browser.page` | `{ profile, pageId, kind, url, title }`, `kind` `opened`, `changed` (its address or title) or `closed` |
 | `browser.console` | `{ pageId, level, text }`: the page's console messages (`log`, `info`, `warning`, `error`) and exceptions (`error`) |
 | `browser.binding` | `{ pageId, name, payload }`: a forwarded binding call |

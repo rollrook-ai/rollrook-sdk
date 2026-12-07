@@ -16,23 +16,40 @@ import { Wire } from "./wire.js";
 export class BrowserApi {
     /**
      * @param profile - the browser's profile
-     * @returns whether Chrome is installed and the browser runs
+     * @returns whether Chrome is installed, and whether the browser runs and is hidden
      */
     async status(profile?: string): Promise<BrowserStatus> {
         return Wire.browser_status(await Bridge.call("browser.status", BrowserApi.profile_params(profile)));
     }
 
     /**
-     * Start the browser, unless it runs already.
+     * Start the browser, unless it runs already. Started hidden, none of its
+     * windows shows or takes focus until it is brought forward; its pages
+     * keep their timers, media and WebRTC running, but may be reported
+     * hidden and not painted.
      *
-     * @param options - its profile, and the camera's picture, a PNG's path in the data folder
+     * @param options - its profile, the camera's picture (a PNG's path in the data folder), and whether it starts hidden
      */
-    async launch(options: { profile?: string; camera?: string } = {}): Promise<void> {
+    async launch(options: { profile?: string; camera?: string; is_hidden?: boolean } = {}): Promise<void> {
         const params = BrowserApi.profile_params(options.profile);
         if (options.camera !== undefined) {
             params["camera"] = options.camera;
         }
+        if (options.is_hidden === true) {
+            params["isHidden"] = true;
+        }
         await Bridge.call("browser.launch", params);
+    }
+
+    /**
+     * Hide the browser until it is brought forward again, by the plugin or
+     * the user.
+     *
+     * @param profile - the browser's profile
+     * @throws FailedError while it does not run
+     */
+    async hide(profile?: string): Promise<void> {
+        await Bridge.call("browser.hide", BrowserApi.profile_params(profile));
     }
 
     /**
@@ -111,7 +128,7 @@ export class BrowserApi {
     }
 
     /**
-     * Bring the browser's windows in front of the user's.
+     * Bring the browser's windows in front of the user's, unhiding it.
      *
      * @param profile - the browser's profile
      */

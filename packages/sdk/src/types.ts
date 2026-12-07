@@ -388,6 +388,8 @@ export interface BrowserStatus {
     /** False when Google Chrome is not in Applications. */
     is_installed: boolean;
     is_running: boolean;
+    /** Whether it runs hidden: none of its windows shows or takes focus. */
+    is_hidden: boolean;
 }
 
 /** A page open in the plugin's browser. */
@@ -439,10 +441,11 @@ export interface BindingOptions {
     list_forward?: string[];
 }
 
-/** The `browser.state` event: the plugin's browser started or quit. */
+/** The `browser.state` event: the plugin's browser started or quit, or was hidden or shown. */
 export interface BrowserStateChange {
     profile: string;
     is_running: boolean;
+    is_hidden: boolean;
 }
 
 /** What happened to a page: `browser.page`'s `kind`. */

@@ -11,7 +11,8 @@ export interface MockBrowserPage {
 /**
  * The mock host's stand-in for the plugin's browser: no Chrome starts. It
  * reports Chrome as installed, flips to running on `browser.launch` (with a
- * `browser.state` event), keeps the pages `browser.open` makes (with
+ * `browser.state` event), hidden when asked or on `browser.hide` and shown on
+ * `browser.bringForward`, keeps the pages `browser.open` makes (with
  * `browser.page` events), answers `browser.evaluate` with null, and holds a
  * fixed list of cookies that `delete_cookies` and `clear_cookies` remove from.
  */
@@ -35,6 +36,7 @@ export class MockBrowser {
     ];
 
     private readonly set_running = new Set<string>();
+    private readonly set_hidden = new Set<string>();
     private readonly map_pages = new Map<string, MockBrowserPage>();
     private readonly map_cookies = new Map<string, JsonObject[]>();
     private next_page = 1;
@@ -54,8 +56,14 @@ export class MockBrowser {
      */
     handle(method: string, params: Record<string, unknown>): JsonValue {
         switch (method) {
-            case "browser.status":
-                return { isInstalled: true, isRunning: this.set_running.has(MockBrowser.profile_of(params)) };
+            case "browser.status": {
+                const profile = MockBrowser.profile_of(params);
+                return {
+                    isInstalled: true,
+                    isRunning: this.set_running.has(profile),
+                    isHidden: this.set_hidden.has(profile),
+                };
+            }
             case "browser.launch":
                 return this.launch(params);
             case "browser.setCamera":
@@ -75,8 +83,10 @@ export class MockBrowser {
                 this.page_of(params);
                 return {};
             case "browser.bringForward":
-                this.running_profile(params);
+                this.show(this.running_profile(params));
                 return {};
+            case "browser.hide":
+                return this.hide(params);
             case "browser.evaluate":
                 this.page_of(params);
                 MockBrowser.string_param(params, "expression");
@@ -122,9 +132,27 @@ export class MockBrowser {
         }
         if (!this.set_running.has(profile)) {
             this.set_running.add(profile);
-            this.emit("browser.state", { profile, isRunning: true });
+            if (params["isHidden"] === true) {
+                this.set_hidden.add(profile);
+            }
+            this.emit("browser.state", { profile, isRunning: true, isHidden: this.set_hidden.has(profile) });
         }
         return {};
+    }
+
+    private hide(params: Record<string, unknown>): JsonValue {
+        const profile = this.running_profile(params);
+        if (!this.set_hidden.has(profile)) {
+            this.set_hidden.add(profile);
+            this.emit("browser.state", { profile, isRunning: true, isHidden: true });
+        }
+        return {};
+    }
+
+    private show(profile: string): void {
+        if (this.set_hidden.delete(profile)) {
+            this.emit("browser.state", { profile, isRunning: true, isHidden: false });
+        }
     }
 
     private stop(params: Record<string, unknown>): JsonValue {
@@ -134,8 +162,9 @@ export class MockBrowser {
                 this.remove_page(page);
             }
         }
+        this.set_hidden.delete(profile);
         if (this.set_running.delete(profile)) {
-            this.emit("browser.state", { profile, isRunning: false });
+            this.emit("browser.state", { profile, isRunning: false, isHidden: false });
         }
         return {};
     }
