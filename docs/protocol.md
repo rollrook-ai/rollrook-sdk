@@ -98,7 +98,7 @@ A view's page is served from `rollrook-plugin://<id>/`, so relative links and mo
 
 A dock or sidebar view's page may take the whole screen with the Fullscreen API (`element.requestFullscreen()` after a click or a key, `document.exitFullscreen()`, and Escape); `document.fullscreenEnabled` is false in the other slots and in an older RollRook. A file field (`<input type="file">`) opens an open panel attached to the stage, and the page reads only the files the user picks; dropping files on the page works too.
 
-A view is one page in one place: the stage on each display has its own dock, strip and footbar, so a footbar view on two displays runs twice, each instance with its own `instanceId`. Instances of a plugin share its storage, files and settings, and reach one another with `plugin.broadcast`. A view's page stays loaded while it is hidden, as when its tab is not the one shown; `visibility` says when it shows.
+A view is one page in one place: the stage on each display has its own dock, strip and footbar, so a footbar view on two displays runs twice, each instance with its own `instanceId`. A sidebar view the user adds to a window group as a tab runs there as an instance of its own too, `instanceId` `<viewId>@tab-<tabId>`, and its context's `group` names the group, `{ id, name }`; the tab may move to another group and the group may be renamed, and each time RollRook updates `group` and sends `view.group`. Instances of a plugin share its storage, files and settings, and reach one another with `plugin.broadcast`. A view's page stays loaded while it is hidden, as when its tab is not the one shown; `visibility` says when it shows.
 
 ## The bridge (protocol 1)
 
@@ -112,13 +112,13 @@ Only the page's own main frame, served from `rollrook-plugin://<id>/`, may call:
 
 The promise resolves with the method's result, always a JSON object, or rejects with an error whose message begins with a code: `permission:` (not granted), `invalid:` (bad parameters), `unknown:` (no such method), `failed:` (it could not be done).
 
-Before the page's own scripts run, RollRook sets `window.__rollrook = { protocol, pluginId, pluginVersion, appVersion, viewId, slot, instanceId, theme, features }` and a `<style id="rollrook-theme">` on `:root` with the theme's CSS variables, which it rewrites when the theme changes. `features` lists what this RollRook can do that came after protocol 1's first calls, so a page can tell before calling: `raven.pictures`, `files.bytes`, `browser`, `models`, `calendar.events`, `people.add`, `stage.focus`, `apps`, `audio.activity` and `files.pick` (an older RollRook lists fewer, or has no `features`). It delivers events by calling `window.__rollrookEvent(name, payload)`, which the SDK defines as it loads; RollRook sends no event before the page has loaded.
+Before the page's own scripts run, RollRook sets `window.__rollrook = { protocol, pluginId, pluginVersion, appVersion, viewId, slot, instanceId, theme, features, group }` and a `<style id="rollrook-theme">` on `:root` with the theme's CSS variables, which it rewrites when the theme changes. `group` is `{ id, name }`, the window group a sidebar view shows in as a tab, and `null` everywhere else; an older RollRook sends no `group`, which means `null`. `features` lists what this RollRook can do that came after protocol 1's first calls, so a page can tell before calling: `raven.pictures`, `files.bytes`, `browser`, `models`, `calendar.events`, `people.add`, `stage.focus`, `apps`, `audio.activity`, `files.pick` and `view.group`, the last for `group` and the `view.group` event (an older RollRook lists fewer, or has no `features`). It delivers events by calling `window.__rollrookEvent(name, payload)`, which the SDK defines as it loads; RollRook sends no event before the page has loaded.
 
 ### Methods
 
 | Method | Params | Result | Permission |
 |---|---|---|---|
-| `context.get` | | `{ protocol, pluginId, pluginVersion, appVersion, viewId, slot, instanceId, theme, features }` | |
+| `context.get` | | `{ protocol, pluginId, pluginVersion, appVersion, viewId, slot, instanceId, theme, features, group }` | |
 | `storage.get` | `{ key }` | `{ value }`, `value` `null` when unset | |
 | `storage.set` | `{ key, value }` (any JSON) | `{}` | |
 | `storage.delete` | `{ key }` | `{}` | |
@@ -203,6 +203,7 @@ Values:
 | `calendar.open` | `{ id }` when the user clicks the plugin's item on the calendar (`contributes.calendar`) |
 | `calendar.move` | `{ id, start?, end?, due? }` when the user drags the plugin's item to a new time (`contributes.calendar`) |
 | `view.open` | `{ state }` when the user presses Open on a change a tool's result offered to open this view at |
+| `view.group` | `{ group: { id, name } }` when a sidebar view's tab moves to another window group or its group is renamed; the context's `group` changes with it |
 | `browser.state`, `browser.page`, `browser.console`, `browser.binding` | below, under The plugin's browser (`browser`) |
 | `models.changed`, `models.progress`, `models.policy`, `models.token`, `models.done` | below, under Local models (`models:<kind>`) |
 
