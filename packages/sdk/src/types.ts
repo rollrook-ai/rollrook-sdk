@@ -301,6 +301,29 @@ export interface CalendarItem {
     color?: string;
 }
 
+/**
+ * One item the plugin offers to `@` mentions in RollRook's assistant, such as
+ * a meeting or a document. The assistant reads it through the tool the
+ * manifest's `contributes.mentions` names, called with `{ id }`.
+ */
+export interface MentionItem {
+    /** The plugin's own id for the item, which its reading tool takes. */
+    id: string;
+    title: string;
+    /** A second line the suggestion shows, such as a date; undefined for none. */
+    subtitle?: string;
+    /**
+     * A short id the user reads and writes, such as `MTG-0042`, stable for
+     * the item; the mention is written as `@` and it. Without one the
+     * mention is the title's first words.
+     */
+    index?: string;
+    /** What the item is, a word or two such as `Meeting`. */
+    kind: string;
+    /** When the item last changed, ISO 8601. */
+    updated_at: string;
+}
+
 /** The `calendar.open` event: the user clicked the plugin's item in the calendar. */
 export interface CalendarOpen {
     id: string;

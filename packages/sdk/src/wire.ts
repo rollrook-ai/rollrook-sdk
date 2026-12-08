@@ -38,6 +38,7 @@ import type {
     JsonObject,
     JsonValue,
     LocalModel,
+    MentionItem,
     ModelDone,
     ModelKind,
     ModelPolicy,
@@ -645,6 +646,26 @@ export class Wire {
             if (value !== undefined) {
                 record[key] = value;
             }
+        }
+        return record;
+    }
+
+    /**
+     * @param item - one mention item, with the SDK's names
+     * @returns the item in wire form, its unset fields left out
+     */
+    static mention_item_to_wire(item: MentionItem): JsonObject {
+        const record: JsonObject = {
+            id: item.id,
+            title: item.title,
+            kind: item.kind,
+            updatedAt: item.updated_at,
+        };
+        if (item.subtitle !== undefined) {
+            record["subtitle"] = item.subtitle;
+        }
+        if (item.index !== undefined) {
+            record["index"] = item.index;
         }
         return record;
     }

@@ -4,10 +4,12 @@ import { Bridge } from "../bridge.js";
 import type { BridgeHandler } from "../bridge.js";
 import { CalendarApi } from "../calendar.js";
 import { ContextApi } from "../context.js";
+import { InvalidParamsError } from "../errors.js";
 import { Events } from "../events.js";
+import { MentionsApi } from "../mentions.js";
 import { StorageApi } from "../storage.js";
 import { ThemeApi } from "../theme.js";
-import type { CalendarItem, CalendarMove, JsonObject, JsonValue, RavenAnswer, ToolPhase, ViewGroup, ViewSlot } from "../types.js";
+import type { CalendarItem, CalendarMove, JsonObject, JsonValue, MentionItem, RavenAnswer, ToolPhase, ViewGroup, ViewSlot } from "../types.js";
 import { Wire } from "../wire.js";
 import { MockBrowser } from "./mock-browser.js";
 import { MockModels } from "./mock-models.js";
@@ -56,8 +58,9 @@ export interface MockView {
  * an overlay, and instances in other frames and tabs of the same origin
  * reach one another through a broadcast channel. A plugin with a background
  * view gets it running in a hidden frame of one open page, which answers
- * assistant tools (`call_tool`) and `calendar.move`; calendar items are kept
- * in `localStorage` and read with `calendar_items`.
+ * assistant tools (`call_tool`) and `calendar.move`; calendar items and
+ * mention items are kept in `localStorage` and read with `calendar_items`
+ * and `mention_items`.
  */
 export class MockHost {
     /** The prefix of every `localStorage` key the mock writes. */
@@ -172,6 +175,7 @@ export class MockHost {
     private reported_width: number | undefined = undefined;
     private shown_context: { title: string; detail: string } | undefined = undefined;
     private group: ViewGroup | null;
+    private readonly is_mentions_declared: boolean;
 
     private constructor(options: MockHostOptions) {
         const manifest = Wire.is_record(options.manifest) ? options.manifest : {};
@@ -179,6 +183,7 @@ export class MockHost {
         this.plugin_version = typeof manifest["version"] === "string" ? manifest["version"] : "0.0.0";
         this.app_version = options.app_version ?? "0.7.0";
         this.group = options.group ?? null;
+        this.is_mentions_declared = options.manifest === undefined || MockHost.declares_mentions(manifest);
         this.instance_id = `mock-${Math.random().toString(36).slice(2, 10)}`;
         this.list_views = MockHost.read_views(manifest);
         this.view = MockHost.pick_view(this.list_views, options.view_id);
@@ -370,6 +375,17 @@ export class MockHost {
      */
     calendar_items(): JsonObject[] {
         const stored = localStorage.getItem(this.calendar_key());
+        const value: unknown = stored === null ? [] : JSON.parse(stored);
+        return Array.isArray(value) ? value.filter((item: unknown): item is JsonObject => Wire.is_record(item) && Wire.is_json(item)) : [];
+    }
+
+    /**
+     * The items the plugin last offered to `@` mentions.
+     *
+     * @returns the items in wire form, as RollRook received them
+     */
+    mention_items(): JsonObject[] {
+        const stored = localStorage.getItem(this.mentions_key());
         const value: unknown = stored === null ? [] : JSON.parse(stored);
         return Array.isArray(value) ? value.filter((item: unknown): item is JsonObject => Wire.is_record(item) && Wire.is_json(item)) : [];
     }
@@ -582,6 +598,8 @@ export class MockHost {
                 return this.calendar_publish(params);
             case "calendar.events":
                 return this.calendar_events(params);
+            case "mentions.publish":
+                return this.mentions_publish(params);
             case "calendar.openEvent":
                 MockHost.string_param(params, "id");
                 this.toolbar?.toast("RollRook would show this event on its calendar");
@@ -724,6 +742,74 @@ export class MockHost {
         return {};
     }
 
+    private mentions_key(): string {
+        return `${MockHost.STORAGE_PREFIX}/${this.plugin_id}/mentions`;
+    }
+
+    private mentions_publish(params: Record<string, unknown>): JsonValue {
+        if (!this.is_mentions_declared) {
+            throw new Error("permission: mentions.publish needs contributes.mentions in the manifest");
+        }
+        const items = params["items"];
+        if (!Array.isArray(items)) {
+            throw new Error("invalid: items must be an array");
+        }
+        if (items.length > MentionsApi.ITEM_LIMIT) {
+            throw new Error(`invalid: mentions.publish takes at most ${MentionsApi.ITEM_LIMIT} items`);
+        }
+        const list_items: JsonObject[] = [];
+        const set_ids = new Set<string>();
+        const set_indices = new Set<string>();
+        for (const item of items) {
+            if (
+                !Wire.is_record(item)
+                || !Wire.is_json(item)
+                || typeof item["id"] !== "string"
+                || typeof item["title"] !== "string"
+                || typeof item["kind"] !== "string"
+                || typeof item["updatedAt"] !== "string"
+            ) {
+                throw new Error("invalid: each item has an id, a title, a kind and an updatedAt");
+            }
+            const subtitle = item["subtitle"];
+            const index = item["index"];
+            const checked: MentionItem = {
+                id: item["id"],
+                title: item["title"],
+                kind: item["kind"],
+                updated_at: item["updatedAt"],
+                subtitle: typeof subtitle === "string" ? subtitle : undefined,
+                index: typeof index === "string" ? index : undefined,
+            };
+            try {
+                MentionsApi.check(checked);
+            } catch (err: unknown) {
+                if (err instanceof InvalidParamsError) {
+                    throw new Error(`invalid: ${err.message}`, { cause: err });
+                }
+                throw err;
+            }
+            if (set_ids.has(checked.id)) {
+                throw new Error(`invalid: two items have the id ${checked.id}`);
+            }
+            set_ids.add(checked.id);
+            if (checked.index !== undefined) {
+                if (set_indices.has(checked.index.toLowerCase())) {
+                    throw new Error(`invalid: two items have the index ${checked.index}`);
+                }
+                set_indices.add(checked.index.toLowerCase());
+            }
+            list_items.push(item as JsonObject);
+        }
+        localStorage.setItem(this.mentions_key(), JSON.stringify(list_items));
+        return {};
+    }
+
+    private static declares_mentions(manifest: Record<string, unknown>): boolean {
+        const contributes = manifest["contributes"];
+        return Wire.is_record(contributes) && Wire.is_record(contributes["mentions"]);
+    }
+
     private theme(): JsonObject {
         return MockSamples.theme(this.is_dark, this.is_high_contrast);
     }
@@ -756,6 +842,7 @@ export class MockHost {
         "audio.activity",
         "files.pick",
         "view.group",
+        "mentions",
     ];
 
     private change_theme(): void {

@@ -8,6 +8,7 @@ import { CalendarApi } from "./calendar.js";
 import { ContextApi } from "./context.js";
 import { Events } from "./events.js";
 import { FilesApi } from "./files.js";
+import { MentionsApi } from "./mentions.js";
 import { ModelsApi } from "./models.js";
 import { NetApi } from "./net.js";
 import { PeopleApi } from "./people.js";
@@ -45,6 +46,7 @@ export type { ErrorCode } from "./errors.js";
 export { Events } from "./events.js";
 export type { Unsubscribe } from "./events.js";
 export { FilesApi } from "./files.js";
+export { MentionsApi } from "./mentions.js";
 export { ModelsApi } from "./models.js";
 export type { GenerationOptions } from "./models.js";
 export { NetApi } from "./net.js";
@@ -109,6 +111,7 @@ export type {
     KnownAgentState,
     KnownStagePage,
     LocalModel,
+    MentionItem,
     ModelAccuracy,
     ModelDone,
     ModelKind,
@@ -224,6 +227,9 @@ export const ui = new UiApi();
 
 /** The plugin's items in RollRook's calendar (`contributes.calendar`). */
 export const calendar = new CalendarApi();
+
+/** The plugin's items the user can `@` mention to RollRook's assistant (`contributes.mentions`). */
+export const mentions = new MentionsApi();
 
 /** The plugin's tools for RollRook's assistant (`contributes.raven`), answered in the background view. */
 export const assistant = new AssistantApi();
