@@ -1,6 +1,6 @@
 import "@rollrook-ai/sdk/theme.css";
 import "./style.css";
-import { PermissionError, RollRookError, agents, events, raven, storage, theme, usage } from "@rollrook-ai/sdk";
+import { PermissionError, RollRookError, agents, events, raven, storage, theme, usage, visibility } from "@rollrook-ai/sdk";
 import type { AgentHarness, AgentSession, JsonValue, RavenAnswer, UsageAccount, UsageLimit, UsageSnapshot } from "@rollrook-ai/sdk";
 import manifest from "../rollrook-plugin.json";
 
@@ -28,7 +28,6 @@ class DailyBriefPlugin {
     private list_agents: AgentSession[] = [];
     private list_accounts: UsageAccount[] = [];
     private conversation_id: string | undefined = undefined;
-    private refresh_timer: ReturnType<typeof setInterval> | undefined = undefined;
 
     async start(): Promise<void> {
         theme.follow();
@@ -39,22 +38,13 @@ class DailyBriefPlugin {
         }
         DailyBriefPlugin.element("brief").addEventListener("click", DailyBriefPlugin.handler(() => this.brief()));
         DailyBriefPlugin.element("open-raven").addEventListener("click", DailyBriefPlugin.handler(() => this.open_in_raven()));
-        events.on("visibility", (change) => this.follow_visibility(change.is_shown));
         events.on("usage.changed", (snapshot: UsageSnapshot) => {
             this.list_accounts = snapshot.list_accounts;
             this.render_accounts();
         });
-        this.follow_visibility(true);
-    }
-
-    private follow_visibility(is_shown: boolean): void {
-        clearInterval(this.refresh_timer);
-        this.refresh_timer = undefined;
-        if (is_shown) {
-            const refresh = DailyBriefPlugin.handler(() => this.refresh());
-            refresh();
-            this.refresh_timer = setInterval(refresh, DailyBriefPlugin.REFRESH_INTERVAL_MS);
-        }
+        const refresh = DailyBriefPlugin.handler(() => this.refresh());
+        refresh();
+        visibility.every(DailyBriefPlugin.REFRESH_INTERVAL_MS, refresh);
     }
 
     private async refresh(): Promise<void> {
