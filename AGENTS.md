@@ -58,7 +58,7 @@ A RollRook plugin is a web bundle (HTML, CSS, TypeScript bundled by Vite) that R
 
 A plugin needs at least one `dock`, `sidebar` or `footbar` view; popovers and the settings view are opened from those or from Settings. The older form `"main": "index.html"` still works as one dock view. Bump `version` for every package you hand out.
 
-## Calendar items, mentions and assistant tools
+## Calendar items, mentions, window groups and assistant tools
 
 `contributes` adds the plugin to RollRook's own features:
 
@@ -66,6 +66,8 @@ A plugin needs at least one `dock`, `sidebar` or `footbar` view; popovers and th
 "contributes": {
   "calendar": { "title": "Tasks" },
   "mentions": { "tool": "get_task" },
+  "groupStats": { "title": "Tasks" },
+  "groupTicker": { "title": "Tasks" },
   "raven": {
     "tools": [
       { "name": "add_task", "description": "Add a task.", "input": { "type": "object", "properties": { "title": { "type": "string" } }, "required": ["title"] } },
@@ -78,8 +80,9 @@ A plugin needs at least one `dock`, `sidebar` or `footbar` view; popovers and th
 
 - **Calendar.** `calendar.publish(list_items)` replaces the plugin's items on the calendar page, shown as a layer named `title`. An item is `{ id, title, start?, end?, due?, is_all_day?, is_done?, color? }`: times ISO 8601 (`2026-12-03T15:00:00+08:00` or a date alone); a `start` and an `end` make a block (`end` exclusive: an all-day block ends at the next midnight), a `due` alone a deadline; `color` `#rrggbb`; at most 2000. A click arrives as `calendar.open` (`{ id }`) in the first dock view, which RollRook shows first; a drag as `calendar.move` (`{ id, start, end, due }`) in the background view, after which the plugin saves the change and publishes again.
 - **Mentions.** `mentions.publish(list_items)` replaces the items the user can `@` mention in the assistant's box (the dock, the launcher and the Chrome panel), such as meetings or documents. An item is `{ id, title, subtitle?, index?, kind, updated_at }`: `index` a short stable id the user reads and writes (`MTG-0042`: letters, digits, dashes, underscores), which the mention is written as (`@MTG-0042`; the title's first words without one); `kind` a word such as `Meeting`; `updated_at` ISO 8601; at most 500, so publish the likeliest. `contributes.mentions.tool` names one of the plugin's own tools that reads an item by `{ id }`: a request naming an item tells the assistant its title and index and that tool, and the assistant calls it for what it needs, so nothing large rides in the request. Publish from the background view as the items change.
-- **Assistant tools.** Each tool needs a `background` view, where it runs. Register its handler there with `assistant.tool(name, { run, preview? })`; the assistant sees it as `<prefix>_<name>` (`tasks_add_task`), the page answers to `name`. `run(input)` returns a JSON object, which may carry `summary` (the line the conversation shows) and `undo: { tool, input }` (offered as Undo), and `open: { view?, state? }` (offered as Open: RollRook shows that dock or sidebar view and sends it `view.open` with `state`, at most 4 KB of JSON, such as the id of the document the tool made; register `events.on("view.open", ...)` as the page starts). A tool marked `confirm: true` is first previewed: `preview(input)` changes nothing and returns `{ summary }`, which the user approves before `run`. Throw to report a failure; names are snake_case, at most 32 characters. `skill` is a markdown file teaching the assistant to use the tools; its front matter's `description` is kept.
-- The background page owns the data: the views send it changes through `plugin.broadcast` and it answers with the new state, so one writer saves and publishes. In the mock host it runs in a hidden frame of one open page; `MockHost.current()?.call_tool(name, input, phase)`, `open_calendar_item(id)`, `move_calendar_item(move)` and `open_view_at(view_id, state)` drive it as RollRook would; `calendar_items()` and `mention_items()` give what it last published.
+- **Window groups** (`groups.read`). `groups.list()` gives every stage's window groups, `WindowGroup[]` (`{ id, name }`), in the sidebar's order, and `groups.changed` (`{ list_groups }`) follows them. With `contributes.groupStats`, `groups.publish_stats(map_stats)` replaces the counts the plugin shows in groups' sidebar rows: by group id, at most 3 `GroupStat`s (`{ id, icon, count, label, tone? }`): `icon` a Lucide name RollRook ships (`circle-alert`), `count` 0 to 99999 (0 not shown), `label` the tooltip (`3 overdue`), `tone` `normal` or `caution`; the active group's row shows all, the others only `caution` ones. With `contributes.groupTicker`, `groups.publish_ticker(map_tickers)` replaces the ticker at the right of groups' tab bars: by group id, at most 20 `TickerItem`s (`{ id, text, detail?, tone? }`), most important first; a click arrives as `ticker.open` (`{ group_id, item_id }`) in the plugin's tab in that group, else its first dock view, else its first sidebar view, else its background view. At most 500 groups a publish; an id naming no group is kept. Both contributions need `groups.read` in `permissions`. A dock or footbar view's `context.current()?.group` is the group its stage shows (`null` for none), with `view.group` as it switches.
+- **Assistant tools.** Each tool needs a `background` view, where it runs. Register its handler there with `assistant.tool(name, { run, preview? })`; the assistant sees it as `<prefix>_<name>` (`tasks_add_task`), the page answers to `name`. `run(input, context)` returns a JSON object, which may carry `summary` (the line the conversation shows) and `undo: { tool, input }` (offered as Undo), and `open: { view?, state? }` (offered as Open: RollRook shows that dock or sidebar view and sends it `view.open` with `state`, at most 4 KB of JSON, such as the id of the document the tool made; register `events.on("view.open", ...)` as the page starts). A tool marked `confirm: true` is first previewed: `preview(input, context)` changes nothing and returns `{ summary }`, which the user approves before `run`. `context` is a `ToolContext`, `{ conversation_id, group }`: the assistant's conversation (`null` for an Undo) and the window group the request came from (`null` for none, without `groups.read`, and from an older RollRook). Throw to report a failure; names are snake_case, at most 32 characters. `skill` is a markdown file teaching the assistant to use the tools; its front matter's `description` is kept.
+- The background page owns the data: the views send it changes through `plugin.broadcast` and it answers with the new state, so one writer saves and publishes. In the mock host it runs in a hidden frame of one open page; `MockHost.current()?.call_tool(name, input, phase, context?)`, `open_calendar_item(id)`, `move_calendar_item(move)`, `open_view_at(view_id, state)`, `open_ticker_item(group_id, item_id)`, `change_groups(list_groups)` and `switch_stage_group(group)` drive it as RollRook would; `calendar_items()`, `mention_items()`, `group_stats()` and `group_tickers()` give what it last published. The mock starts with three sample groups, and a dock or footbar view granted `groups.read` in the first.
 
 ## Settings
 
@@ -108,6 +111,7 @@ Every plugin may use `context`, `storage`, `files`, `settings`, `ui`, `system` a
 | `stage:window-titles` | with `stage:focus`, the front window's title too |
 | `apps:list` | `apps.list`: the apps installed on the Mac |
 | `audio:activity` | `audio.activity` and its event: which apps produce sound, without the rest of the mixer (`audio` grants it too) |
+| `groups.read` | `groups.list` and `groups.changed`: the window groups and their names; a dock or footbar view's stage group; the group in a tool's context; needed by `contributes.groupStats` and `groupTicker` |
 | `models:<kind>` | the `models` calls and events for that kind of RollRook's local models (below): `models:speech-to-text`, `models:llm` |
 | `net:<host>` | that host over https and wss, from the page (fetch, WebSocket, images, media, fonts, styles, frames) and through `net.fetch`; `net:*.example.com` takes its subdomains, not `example.com` itself |
 | `net:*` | every site; the user sees it as reaching any website, so ask for named hosts when you can |
@@ -120,12 +124,12 @@ The user sees the list when installing and grants it once. A call without its pe
 
 ```ts
 import "@rollrook-ai/sdk/theme.css";
-import { agents, apps, assets, assistant, audio, browser, calendar, context, events, files, mentions, models, net, people, plugin, raven, settings, stage, storage, system, theme, ui, usage, video } from "@rollrook-ai/sdk";
+import { agents, apps, assets, assistant, audio, browser, calendar, context, events, files, groups, mentions, models, net, people, plugin, raven, settings, stage, storage, system, theme, ui, usage, video } from "@rollrook-ai/sdk";
 ```
 
 | Call | Returns | Permission |
 |---|---|---|
-| `context.get()` / `context.current()` | `PluginContext`: `{ protocol, plugin_id, plugin_version, app_version, view_id, slot, instance_id, theme, group }`; `group` is a `ViewGroup` (`{ id, name }`) for a sidebar view shown as a tab of a window group, else `null` | |
+| `context.get()` / `context.current()` | `PluginContext`: `{ protocol, plugin_id, plugin_version, app_version, view_id, slot, instance_id, theme, group }`; `group` is a `ViewGroup` (`{ id, name }`) for a sidebar view shown as a tab of a window group or, with `groups.read`, the group a dock or footbar view's stage shows, else `null` | |
 | `storage.get(key)` / `set(key, value)` / `delete(key)` / `keys()` | the value or `undefined`; keys at most 200 characters, 5 MB in all | |
 | `files.read(path)` / `write(path, text)` / `list(path = "")` / `delete(path)` | text, `FileEntry[]` (`{ name, is_directory, size }`); a missing folder throws `FailedError` | |
 | `files.pick({ kind?, is_multiple?, list_types?, prompt? })` / `grants()` / `list_grant(id, { path?, is_recursive? })` / `revoke_grant(id)` / `FilesApi.grant_url(plugin_id, id, path)` | files and folders the user picked in an open panel, kept across launches: `FileGrant[]` (`{ id, name, is_directory }`), a `GrantListing` (`{ list_entries: [{ path, name, is_directory, size }], is_truncated }`), and the URL an `<audio>` or `fetch` reads a granted file at, with range requests | |
@@ -146,6 +150,8 @@ import { agents, apps, assets, assistant, audio, browser, calendar, context, eve
 | `plugin.broadcast(message)` | sends JSON to the plugin's other views and instances, as `message` | |
 | `calendar.publish(list_items)` | replaces the plugin's items on the calendar | `contributes.calendar` |
 | `mentions.publish(list_items)` | replaces the plugin's items offered to `@` in the assistant's box | `contributes.mentions` |
+| `groups.list()` | `WindowGroup[]`: `{ id, name }`, every stage's window groups in the sidebar's order | `groups.read` |
+| `groups.publish_stats(map_stats)` / `groups.publish_ticker(map_tickers)` | replaces the plugin's counts in window groups' sidebar rows, or its ticker in their tab bars, by group id | `contributes.groupStats` / `contributes.groupTicker`, and `groups.read` |
 | `calendar.events(start, end)` / `calendar.open_event(id)` | `CalendarEvent[]`: `{ id, title, start, end, is_all_day, calendar, calendar_color, location, notes, url, organizer, list_attendees, is_recurring }`; shows an event on RollRook's calendar | `calendar.read` |
 | `assistant.tool(name, handler)` | registers a tool's `run` (and `preview`); an unsubscribe | `contributes.raven.tools` |
 | `raven.ask(prompt, conversation_id?)` | the conversation's id | `raven` |
@@ -167,7 +173,7 @@ import { agents, apps, assets, assistant, audio, browser, calendar, context, eve
 | `new SegmentDisplay({ digit_height, is_blinking? }).render(text)` | an SVG of digits and letters drawn as RollRook's segment displays, lit in `--rr-segment` | |
 | `events.on(name, handler)` | an unsubscribe | |
 
-Events: `theme`, `visibility` (`{ is_shown }`; pause timers and polling while hidden), `settings.changed` (all values), `message` (`{ from_view_id, from_instance_id, message }`), `raven.turn`, `usage.changed` (a `UsageSnapshot`), `audio.tracks`, `audio.levels`, `calendar.open`, `calendar.move`, `view.open` (`{ state }`), `view.group` (`{ group }`, when the view's tab moves to another window group or the group is renamed), `browser.state`, `browser.page`, `browser.console`, `browser.binding`, `models.changed`, `models.progress`, `models.policy`, `models.token`, `models.done`, `stage.focus` (sent only when the value this plugin sees changes) and `audio.activity` (when an app starts or stops producing sound). Code agents' `harness` is `claude`, `codex` or `agy`.
+Events: `theme`, `visibility` (`{ is_shown }`; pause timers and polling while hidden), `settings.changed` (all values), `message` (`{ from_view_id, from_instance_id, message }`), `raven.turn`, `usage.changed` (a `UsageSnapshot`), `audio.tracks`, `audio.levels`, `calendar.open`, `calendar.move`, `view.open` (`{ state }`), `view.group` (`{ group }`, when the view's tab moves to another window group, a dock or footbar view's stage switches group, or the group is renamed; `group` may be `null`), `groups.changed` (`{ list_groups }`), `ticker.open` (`{ group_id, item_id }`), `browser.state`, `browser.page`, `browser.console`, `browser.binding`, `models.changed`, `models.progress`, `models.policy`, `models.token`, `models.done`, `stage.focus` (sent only when the value this plugin sees changes) and `audio.activity` (when an app starts or stops producing sound). Code agents' `harness` is `claude`, `codex` or `agy`.
 
 Fields are snake_case in the SDK even where the wire uses camelCase. Errors are all `RollRookError` with a `code`: `PermissionError`, `InvalidParamsError`, `UnknownMethodError` (the RollRook is older than the call), `FailedError`, and `BridgeUnavailableError` (not inside RollRook and no mock host). Catch them where the user can act on them.
 

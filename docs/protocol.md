@@ -59,6 +59,7 @@ Required: `id`, `name`, `version`, and `views` or `main`. Everything else is opt
   - `stage:window-titles`: with `stage:focus`, the front window's title as well;
   - `apps:list`: list the apps installed on the Mac (`apps.list`);
   - `audio:activity`: know which apps produce sound (`audio.activity`), without the rest of the mixer; `audio` grants it too;
+  - `groups.read`: see the window groups and their names (`groups.list`, `groups.changed`), the group a dock or footbar view's stage shows, and the group an assistant tool's request came from; shown as "See your window groups and their names". `contributes.groupStats` and `contributes.groupTicker` need it too (below, under Window groups);
   - `models:<kind>`: use RollRook's local models of a kind (`models:speech-to-text`, `models:llm`), below under Local models;
   - `net:<host>`: reach that host over https and secure websockets, from the page itself (fetch, WebSocket, pictures, media, fonts, styles, frames) and through `net.fetch`; `net:*.<domain>` takes the domain's subdomains, not the domain itself; `net:*` takes every site, and is shown to the user as reaching any website.
 
@@ -68,6 +69,8 @@ Required: `id`, `name`, `version`, and `views` or `main`. Everything else is opt
 "contributes": {
   "calendar": { "title": "Tasks" },
   "mentions": { "tool": "get_task" },
+  "groupStats": { "title": "Tasks" },
+  "groupTicker": { "title": "Tasks" },
   "raven": {
     "tools": [
       { "name": "add_task", "description": "Add a task.", "input": { "type": "object", "properties": { "title": { "type": "string" } }, "required": ["title"] } },
@@ -80,6 +83,8 @@ Required: `id`, `name`, `version`, and `views` or `main`. Everything else is opt
 
 - `calendar`: `{ title }`, 1 to 40 characters: the plugin's items show on the calendar page as a layer of that name. Opens `calendar.publish` to the plugin.
 - `mentions`: `{ tool }`, the name of one of the plugin's own `raven.tools`, which reads an item by `{ id }`: the plugin's items are offered to `@` in the assistant's box. Opens `mentions.publish` to the plugin. The tool should take an `id` property and not ask for `confirm`.
+- `groupStats`: `{ title }`, 1 to 40 characters: the plugin shows counts in each window group's row of the sidebar, which Settings and the install prompt describe as "Shows counts beside window groups in the sidebar". Opens `groups.publishStats` to the plugin, with the `groups.read` permission.
+- `groupTicker`: `{ title }`, 1 to 40 characters: the plugin shows a ticker at the right of a window group's tab bar, described as "Shows a ticker in window groups' tab bars". Opens `groups.publishTicker` to the plugin, with the `groups.read` permission.
 - `raven`: tools and a skill for RollRook's assistant. `tools` holds at most 40, each `{ name, description, input, confirm }`: `name` snake_case (lowercase letters and digits in words joined by single underscores, a letter first), at most 32 characters, unique in the plugin; `description` not empty; `input` a JSON Schema of an object, `{ "type": "object" }` when left out; `confirm` false by default. A plugin with tools has a `background` view. `skill` is a markdown file in the plugin, given to the assistant as a skill; front matter's `description` is kept.
 
 ### Calendar items
@@ -94,9 +99,23 @@ A click on an item sends `calendar.open { id }` to the plugin's first dock view 
 
 Typing `@` and part of an item's title, subtitle or index offers it, after the stage's windows, conversations and people, those whose title or index starts with what was typed first, then the most recently updated. Choosing one writes its mention: `@` and its index (`@MTG-0042`), or without an index the first words of its title joined by dashes (`@Weekly-sync`), numbered from 2 when another item's mention is the same. Writing the mention by hand works as well. A request that names an item tells the assistant, in a line under it, the item's kind, title, index and subtitle and the tool that reads it, as the assistant calls it, with its input (`Read it with meetings_get {"id":"m-1"}`); the assistant calls the tool for what the request needs. Nothing of the item rides in the request itself, so a large one (a transcript) is read only when asked for; the tool may take more properties than `id`, such as whether to include it.
 
+### Window groups
+
+The stage's windows sit in window groups, listed in the sidebar, each with a tab bar. With `groups.read`, `groups.list` gives every stage's groups, `{ id, name }`, in the sidebar's order, stage by stage, and `groups.changed` sends the same list to every loaded view whenever a group is added, removed, renamed or reordered. A group's `id` stays the same while the group is kept.
+
+`groups.publishStats({ stats })` replaces every count the plugin showed beside groups (`contributes.groupStats`). `stats` maps a group's id to at most 3 stats, `{ id, icon, count, label, tone? }`, for at most 500 groups: `id` 1 to 40 characters, unique within its group; `icon` the name of one of RollRook's interface icons, the Lucide names `rollrook-asset://icon/<name>.svg` serves (lowercase letters, digits and dashes; a name RollRook does not ship is refused with `invalid:`); `count` an integer 0 to 99999, 0 not shown; `label` 1 to 80 characters, the stat in words, shown as its tooltip (`3 overdue`); `tone` `normal` (the default) or `caution`, drawn in the caution ink, a little heavier, for what needs attention. RollRook shows the stats after its own in the group's row, in the same style. The active group's row shows all of them; the other rows show only `caution` ones, so quiet rows stay quiet and trouble still shows.
+
+`groups.publishTicker({ tickers })` replaces every ticker item the plugin showed (`contributes.groupTicker`). `tickers` maps a group's id to at most 20 items, `{ id, text, detail?, tone? }`, for at most 500 groups: `id` 1 to 200 characters, unique within its group; `text` 1 to 120 characters; `detail` at most 60, a second, quieter part such as `Overdue · Dec 3`; `tone` `normal` or `caution`. Items show in the order given, so put what matters most first. A group shows one plugin's ticker at a time: the one the user chose under Tab bar ticker in Settings › Plugins (offered once two plugins that are on contribute a ticker; the first in the plugins' order until then), or, in a group it has no items for, the next plugin in order that has some. A click on an item sends `ticker.open { groupId, itemId }`: RollRook shows the plugin's first tab in that group when the group holds one of its sidebar views as a tab, else its first dock view, else its first sidebar view, and delivers the event there once the page has loaded; a plugin with none of those gets it in its background view.
+
+In both, a group id that names no group is kept rather than refused, since the plugin may know of a group RollRook has just removed.
+
+A dock or footbar view of a plugin granted `groups.read` follows its stage: its context's `group` is the window group the stage shows, `null` while it shows none, and `view.group` comes as the stage switches group or the group is renamed. Without `groups.read` its `group` stays `null`.
+
 ### The assistant's tools
 
-The assistant sees each tool as `<prefix>_<name>`, the prefix the last part of the plugin's id (`rollrook.tasks` gives `tasks_add_task`). RollRook runs a tool in the background view by calling `await window.__rollrookTool(name, input, phase)` with the tool's own name, which the SDK defines; it returns a promise of a JSON object, within 15 seconds. `phase` is `"run"` for a tool without `confirm`. A tool with `confirm` is first called with `"preview"`: it changes nothing and returns `{ summary }`, shown to the user as a proposal with Approve, which calls it again with `"run"`. A run's result may carry `summary`, the line the conversation shows for the change, and `undo: { tool, input }`, another of the plugin's tools and the input that reverses the change, offered as Undo. It may also carry `open: { view?, state? }`, offered as Open on the change's line: Open shows that dock or sidebar view (the plugin's first dock view, else its first sidebar view, when `view` is left out) as `ui.openView` does and sends it `view.open { state }`, waiting for the page to load. `state` is any JSON of at most 4 KB, such as the id of what the tool made, so the user lands on it; a line may have Open, Undo or both. A thrown error goes back to the assistant with its message.
+The assistant sees each tool as `<prefix>_<name>`, the prefix the last part of the plugin's id (`rollrook.tasks` gives `tasks_add_task`). RollRook runs a tool in the background view by calling `await window.__rollrookTool(name, input, phase, context)` with the tool's own name, which the SDK defines; it returns a promise of a JSON object, within 15 seconds. `phase` is `"run"` for a tool without `confirm`. A tool with `confirm` is first called with `"preview"`: it changes nothing and returns `{ summary }`, shown to the user as a proposal with Approve, which calls it again with `"run"`. A run's result may carry `summary`, the line the conversation shows for the change, and `undo: { tool, input }`, another of the plugin's tools and the input that reverses the change, offered as Undo. It may also carry `open: { view?, state? }`, offered as Open on the change's line: Open shows that dock or sidebar view (the plugin's first dock view, else its first sidebar view, when `view` is left out) as `ui.openView` does and sends it `view.open { state }`, waiting for the page to load. `state` is any JSON of at most 4 KB, such as the id of what the tool made, so the user lands on it; a line may have Open, Undo or both. A thrown error goes back to the assistant with its message.
+
+`context` is `{ conversationId, group }`, where the request came from: `conversationId` the assistant's conversation, or `null` when RollRook runs the tool otherwise, as for an Undo; `group` `{ id, name }`, the window group the request came from (the group the stage showed when the user sent it from the dock, beside one of its windows, its board or a plugin tab of it; else the group of the conversation's window or team), or `null`, and `null` too for a plugin without `groups.read`. An older RollRook passes no `context`, which means both are `null`; the SDK hands it to a tool's `run` and `preview` as `{ conversation_id, group }`.
 
 ## Where it lives
 
@@ -120,7 +139,7 @@ Only the page's own main frame, served from `rollrook-plugin://<id>/`, may call:
 
 The promise resolves with the method's result, always a JSON object, or rejects with an error whose message begins with a code: `permission:` (not granted), `invalid:` (bad parameters), `unknown:` (no such method), `failed:` (it could not be done).
 
-Before the page's own scripts run, RollRook sets `window.__rollrook = { protocol, pluginId, pluginVersion, appVersion, viewId, slot, instanceId, theme, features, group }` and a `<style id="rollrook-theme">` on `:root` with the theme's CSS variables, which it rewrites when the theme changes. `group` is `{ id, name }`, the window group a sidebar view shows in as a tab, and `null` everywhere else; an older RollRook sends no `group`, which means `null`. `features` lists what this RollRook can do that came after protocol 1's first calls, so a page can tell before calling: `raven.pictures`, `files.bytes`, `browser`, `models`, `calendar.events`, `people.add`, `stage.focus`, `apps`, `audio.activity`, `files.pick`, `view.group`, the last for `group` and the `view.group` event, and `mentions`, for `mentions.publish` (an older RollRook lists fewer, or has no `features`). It delivers events by calling `window.__rollrookEvent(name, payload)`, which the SDK defines as it loads; RollRook sends no event before the page has loaded.
+Before the page's own scripts run, RollRook sets `window.__rollrook = { protocol, pluginId, pluginVersion, appVersion, viewId, slot, instanceId, theme, features, group }` and a `<style id="rollrook-theme">` on `:root` with the theme's CSS variables, which it rewrites when the theme changes. `group` is `{ id, name }`, the window group a sidebar view shows in as a tab, or, for a plugin granted `groups.read`, the one a dock or footbar view's stage shows; `null` everywhere else and while that stage shows no group; an older RollRook sends no `group`, which means `null`. `features` lists what this RollRook can do that came after protocol 1's first calls, so a page can tell before calling: `raven.pictures`, `files.bytes`, `browser`, `models`, `calendar.events`, `people.add`, `stage.focus`, `apps`, `audio.activity`, `files.pick`, `view.group`, the last for `group` and the `view.group` event, `mentions`, for `mentions.publish`, and `groups`, for the `groups` calls and events, a dock or footbar view's group and the tool context (an older RollRook lists fewer, or has no `features`). It delivers events by calling `window.__rollrookEvent(name, payload)`, which the SDK defines as it loads; RollRook sends no event before the page has loaded.
 
 ### Methods
 
@@ -160,6 +179,9 @@ Before the page's own scripts run, RollRook sets `window.__rollrook = { protocol
 | `plugin.broadcast` | `{ message }` (any JSON), to the plugin's other instances | `{}` | |
 | `calendar.publish` | `{ items }`, as under Calendar items | `{}` | `contributes.calendar` |
 | `mentions.publish` | `{ items }`, as under Mention items | `{}` | `contributes.mentions` |
+| `groups.list` | | `{ groups: [{ id, name }] }`, every stage's groups, in the sidebar's order, stage by stage | `groups.read` |
+| `groups.publishStats` | `{ stats: { "<groupId>": [{ id, icon, count, label, tone? }] } }`, as under Window groups | `{}` | `contributes.groupStats` and `groups.read` |
+| `groups.publishTicker` | `{ tickers: { "<groupId>": [{ id, text, detail?, tone? }] } }`, as under Window groups | `{}` | `contributes.groupTicker` and `groups.read` |
 | `raven.ask` | `{ prompt, conversationId? }` | `{ conversationId }` | `raven` |
 | `raven.answer` | `{ conversationId }` | `{ isRunning, answer }`, `answer` `""` before any | `raven` |
 | `raven.open` | `{ conversationId }` | `{}` | `raven` |
@@ -212,11 +234,13 @@ Values:
 | `calendar.open` | `{ id }` when the user clicks the plugin's item on the calendar (`contributes.calendar`) |
 | `calendar.move` | `{ id, start?, end?, due? }` when the user drags the plugin's item to a new time (`contributes.calendar`) |
 | `view.open` | `{ state }` when the user presses Open on a change a tool's result offered to open this view at |
-| `view.group` | `{ group: { id, name } }` when a sidebar view's tab moves to another window group or its group is renamed; the context's `group` changes with it |
+| `view.group` | `{ group }`, `{ id, name }` or `null`, when a sidebar view's tab moves to another window group or its group is renamed, and, with `groups.read`, when a dock or footbar view's stage switches group or its group is renamed; the context's `group` changes with it |
+| `groups.changed` | `{ groups: [{ id, name }] }`, as `groups.list` gives them, when a window group is added, removed, renamed or reordered (`groups.read`) |
+| `ticker.open` | `{ groupId, itemId }` when the user clicks the plugin's ticker item, delivered as under Window groups (`contributes.groupTicker`) |
 | `browser.state`, `browser.page`, `browser.console`, `browser.binding` | below, under The plugin's browser (`browser`) |
 | `models.changed`, `models.progress`, `models.policy`, `models.token`, `models.done` | below, under Local models (`models:<kind>`) |
 
-`calendar.open`, `calendar.move` and `view.open` wait for the page to load rather than being lost; register their handlers as the page starts.
+`calendar.open`, `calendar.move`, `view.open` and `ticker.open` wait for the page to load rather than being lost; register their handlers as the page starts.
 
 The theme is `{ isDark, isHighContrast, colors }`, `colors` holding `background`, `surface`, `sidebar`, `text`, `secondaryText`, `tertiaryText`, `separator`, `accent`, `onAccent`, `caution`, `segment` (a seven-segment display's lit color), each a CSS color. The same are set as `--rr-background`, `--rr-surface`, `--rr-sidebar`, `--rr-text`, `--rr-secondary-text`, `--rr-tertiary-text`, `--rr-separator`, `--rr-accent`, `--rr-on-accent`, `--rr-caution` and `--rr-segment`, with `--rr-font` the system font and `color-scheme` set.
 
