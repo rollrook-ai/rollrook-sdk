@@ -71,6 +71,19 @@ export interface ViewGroupChange {
     group: ViewGroup;
 }
 
+/** Where an assistant tool's request came from, the second argument of its run and preview. */
+export interface ToolContext {
+    /** The assistant's conversation; null when RollRook runs the tool otherwise, such as for an Undo. */
+    conversation_id: string | null;
+    /**
+     * The window group the request came from: the group the stage showed
+     * when the user sent it from the dock, else the group of the
+     * conversation's window or team. Null for none, for a plugin without
+     * `groups.read`, and from a RollRook that predates tool contexts.
+     */
+    group: ViewGroup | null;
+}
+
 /** One entry of a folder in the plugin's data. */
 export interface FileEntry {
     name: string;

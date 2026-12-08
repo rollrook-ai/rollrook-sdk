@@ -9,7 +9,7 @@ import { Events } from "../events.js";
 import { MentionsApi } from "../mentions.js";
 import { StorageApi } from "../storage.js";
 import { ThemeApi } from "../theme.js";
-import type { CalendarItem, CalendarMove, JsonObject, JsonValue, MentionItem, RavenAnswer, ToolPhase, ViewGroup, ViewSlot } from "../types.js";
+import type { CalendarItem, CalendarMove, JsonObject, JsonValue, MentionItem, RavenAnswer, ToolContext, ToolPhase, ViewGroup, ViewSlot } from "../types.js";
 import { Wire } from "../wire.js";
 import { MockBrowser } from "./mock-browser.js";
 import { MockModels } from "./mock-models.js";
@@ -455,10 +455,16 @@ export class MockHost {
      * @param name - the tool's name
      * @param input - its input
      * @param phase - `preview` or `run`
+     * @param context - where the request came from; no conversation and no group when left out, and no group without `groups.read`
      * @returns what the tool returned
      * @throws Error when no background view runs in this page, or as the tool fails
      */
-    async call_tool(name: string, input: JsonObject, phase: ToolPhase = "run"): Promise<JsonObject> {
+    async call_tool(
+        name: string,
+        input: JsonObject,
+        phase: ToolPhase = "run",
+        context: ToolContext = { conversation_id: null, group: null },
+    ): Promise<JsonObject> {
         const target: object | null | undefined = this.view.slot === "background"
             ? globalThis
             : this.background_frame?.contentWindow;
@@ -468,7 +474,11 @@ export class MockHost {
         if (typeof receiver !== "function") {
             throw new Error("failed: no background view answers tools in this page");
         }
-        const result: unknown = await receiver(name, input, phase);
+        const passed: ToolContext = {
+            conversation_id: context.conversation_id,
+            group: this.is_granted("groups.read") ? context.group : null,
+        };
+        const result: unknown = await receiver(name, input, phase, Wire.tool_context_to_wire(passed));
         if (!Wire.is_record(result) || !Wire.is_json(result)) {
             throw new Error(`failed: the tool ${name} did not return a JSON object`);
         }

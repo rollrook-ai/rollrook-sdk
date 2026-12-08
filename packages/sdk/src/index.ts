@@ -139,6 +139,7 @@ export type {
     StageWindowFocus,
     Theme,
     ThemeColors,
+    ToolContext,
     ToolPhase,
     ToolPreview,
     ToolOpen,

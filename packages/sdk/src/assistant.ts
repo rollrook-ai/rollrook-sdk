@@ -1,28 +1,31 @@
 import { FailedError, InvalidParamsError, RollRookError, UnknownMethodError } from "./errors.js";
 import type { Unsubscribe } from "./events.js";
-import type { JsonObject, JsonValue, ToolOpen, ToolPhase, ToolPreview, ToolResult, ToolUndo } from "./types.js";
+import type { JsonObject, JsonValue, ToolContext, ToolOpen, ToolPhase, ToolPreview, ToolResult, ToolUndo } from "./types.js";
 import { Wire } from "./wire.js";
 
-/** A tool's run: does what the tool says and tells the assistant what came of it. */
-export type ToolRun = (input: JsonObject) => ToolResult | Promise<ToolResult>;
+/**
+ * A tool's run: does what the tool says and tells the assistant what came of
+ * it. `context` says where the request came from.
+ */
+export type ToolRun = (input: JsonObject, context: ToolContext) => ToolResult | Promise<ToolResult>;
 
 /** A tool's preview: says in one line what the run would do, without doing it. */
-export type ToolPreviewer = (input: JsonObject) => ToolPreview | Promise<ToolPreview>;
+export type ToolPreviewer = (input: JsonObject, context: ToolContext) => ToolPreview | Promise<ToolPreview>;
 
 /**
  * How a tool answers: one function taking the phase, or a run and, for a tool
  * the manifest declares with `confirm: true`, a preview.
  */
 export type ToolHandler =
-    | ((input: JsonObject, phase: ToolPhase) => ToolResult | ToolPreview | Promise<ToolResult | ToolPreview>)
+    | ((input: JsonObject, phase: ToolPhase, context: ToolContext) => ToolResult | ToolPreview | Promise<ToolResult | ToolPreview>)
     | { run: ToolRun; preview?: ToolPreviewer };
 
 /**
  * The plugin's tools for RollRook's assistant. The manifest declares each
  * under `contributes.raven.tools` with its name, description, input schema
  * and whether it needs the user's approval; the background view answers
- * them. RollRook calls `window.__rollrookTool(name, input, phase)` there and
- * awaits the JSON it resolves with: for a tool declared with `confirm: true`
+ * them. RollRook calls `window.__rollrookTool(name, input, phase, context)`
+ * there and awaits the JSON it resolves with: for a tool declared with `confirm: true`
  * first a `preview` (`{ summary }`, shown on a card), then a `run` once the
  * user approves; for the others a `run` alone. A run's result may carry a
  * `summary`, the line the conversation shows for the change, and
@@ -30,7 +33,9 @@ export type ToolHandler =
  * { view?, state? }`, which it offers as Open: the view shows and hears
  * `view.open` with the state. RollRook names the
  * tools to the assistant with a prefix (`tasks_add_task`); the page answers
- * them by their own names.
+ * them by their own names. `context` (`{ conversationId, group }`) says
+ * which conversation and which window group the request came from; an older
+ * RollRook passes none, which reads as both null.
  */
 export class AssistantApi {
     /** The global function RollRook calls to run a tool. */
@@ -47,9 +52,9 @@ export class AssistantApi {
 
     private readonly map_handlers = new Map<string, ToolHandler>();
 
-    private readonly receiver = async (name: unknown, input: unknown, phase: unknown): Promise<JsonObject> => {
+    private readonly receiver = async (name: unknown, input: unknown, phase: unknown, context?: unknown): Promise<JsonObject> => {
         try {
-            return await this.call(name, input, phase);
+            return await this.call(name, input, phase, context);
         } catch (err: unknown) {
             throw AssistantApi.rejection(err);
         }
@@ -82,10 +87,11 @@ export class AssistantApi {
      * @param name - the tool's name
      * @param input - its input, a JSON object (or its JSON text)
      * @param phase - `preview` or `run`; `run` when not given
+     * @param context - where the request came from, in wire form (`{ conversationId, group }`); both null when not given
      * @returns the preview's `{ summary }` or the run's result
-     * @throws UnknownMethodError for a tool the page does not answer, InvalidParamsError for bad input or a missing preview, FailedError for a result that is not a JSON object
+     * @throws UnknownMethodError for a tool the page does not answer, InvalidParamsError for bad input or a missing preview, FailedError for a result that is not a JSON object or a malformed context
      */
-    async call(name: unknown, input: unknown, phase: unknown = "run"): Promise<JsonObject> {
+    async call(name: unknown, input: unknown, phase: unknown = "run", context?: unknown): Promise<JsonObject> {
         if (typeof name !== "string") {
             throw new InvalidParamsError("the tool's name is not a string");
         }
@@ -97,15 +103,16 @@ export class AssistantApi {
             throw new InvalidParamsError(`${String(phase)} is not a phase: preview or run`);
         }
         const record = AssistantApi.input_record(input);
+        const tool_context = Wire.tool_context(context);
         let result: unknown;
         if (typeof handler === "function") {
-            result = await handler(record, phase);
+            result = await handler(record, phase, tool_context);
         } else if (phase === "run") {
-            result = await handler.run(record);
+            result = await handler.run(record, tool_context);
         } else if (handler.preview === undefined) {
             throw new InvalidParamsError(`the tool ${name} has no preview`);
         } else {
-            result = await handler.preview(record);
+            result = await handler.preview(record, tool_context);
         }
         return phase === "preview" ? AssistantApi.preview_result(name, result) : AssistantApi.run_result(name, result);
     }

@@ -62,6 +62,7 @@ import type {
     ReverbRoom,
     SettingValues,
     Theme,
+    ToolContext,
     UsageAccount,
     UsageLimit,
     UsageSeverity,
@@ -690,6 +691,36 @@ export class Wire {
         const record = Wire.record(raw, "view.group");
         return {
             group: Wire.view_group(record["group"]),
+        };
+    }
+
+    /**
+     * @param raw - the 4th argument of `window.__rollrookTool`, undefined from an older RollRook
+     * @returns where the tool's request came from
+     */
+    static tool_context(raw: unknown): ToolContext {
+        if (raw === undefined || raw === null) {
+            return {
+                conversation_id: null,
+                group: null,
+            };
+        }
+        const record = Wire.record(raw, "tool context");
+        const group = record["group"];
+        return {
+            conversation_id: Wire.optional_string(record, "conversationId", "tool context") ?? null,
+            group: group === undefined || group === null ? null : Wire.view_group(group),
+        };
+    }
+
+    /**
+     * @param context - a tool context, with the SDK's names
+     * @returns the context in wire form, as RollRook passes it
+     */
+    static tool_context_to_wire(context: ToolContext): JsonObject {
+        return {
+            conversationId: context.conversation_id,
+            group: context.group === null ? null : { id: context.group.id, name: context.group.name },
         };
     }
 

@@ -292,6 +292,26 @@ describe("MockHost", () => {
         unsubscribe();
     });
 
+    it("passes a tool the request's context, without a group the plugin may not see", async () => {
+        host?.uninstall();
+        host = MockHost.install({
+            manifest: {
+                ...MANIFEST,
+                views: [...MANIFEST.views, { id: "worker", slot: "background", entry: "background.html" }],
+            },
+            view_id: "worker",
+            is_dark: false,
+        });
+        const unsubscribe = assistant.tool("where", { run: (_input, tool_context) => ({
+            conversation_id: tool_context.conversation_id,
+            group: tool_context.group?.name ?? null,
+        }) });
+        await expect(host?.call_tool("where", {})).resolves.toEqual({ conversation_id: null, group: null });
+        await expect(host?.call_tool("where", {}, "run", { conversation_id: "c-1", group: { id: "g1", name: "Writing" } }))
+            .resolves.toEqual({ conversation_id: "c-1", group: null });
+        unsubscribe();
+    });
+
     it("does not replace RollRook's own bridge", () => {
         expect(MockHost.install()).toBeUndefined();
     });

@@ -2,12 +2,14 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { AssistantApi, InvalidParamsError, UnknownMethodError } from "../src/index.js";
 import type { JsonObject } from "../src/index.js";
 
-function receiver(): (name: unknown, input: unknown, phase: unknown) => Promise<unknown> {
+function receiver(): (name: unknown, input: unknown, phase: unknown, context?: unknown) => Promise<unknown> {
     const value: unknown = Reflect.get(globalThis, AssistantApi.RECEIVER_NAME);
     if (typeof value !== "function") {
         throw new Error("no __rollrookTool");
     }
-    return (name: unknown, input: unknown, phase: unknown) => value(name, input, phase);
+    return (name: unknown, input: unknown, phase: unknown, context?: unknown) => context === undefined
+        ? value(name, input, phase)
+        : value(name, input, phase, context);
 }
 
 afterEach(() => {
@@ -23,7 +25,7 @@ describe("AssistantApi", () => {
         }));
         assistant.tool("add_task", { run });
         const result = await receiver()("add_task", { title: "Buy milk" }, "run");
-        expect(run).toHaveBeenCalledWith({ title: "Buy milk" });
+        expect(run).toHaveBeenCalledWith({ title: "Buy milk" }, { conversation_id: null, group: null });
         expect(result).toEqual({ id: "t1", undo: { tool: "delete_task", input: { id: "t1", title: "Buy milk" } } });
         expect(assistant.list_tools()).toEqual(["add_task"]);
     });
@@ -82,6 +84,44 @@ describe("AssistantApi", () => {
         await expect(receiver()("missing", {}, "run")).rejects.toThrow(/^unknown: no tool missing/);
         await expect(receiver()("bad_undo", {}, "run")).rejects.toThrow("failed: the undo of bad_undo is not { tool, input }");
         await expect(receiver()("bad_summary", {}, "run")).rejects.toThrow("failed: the summary of bad_summary is not a string");
+    });
+
+    it("passes the request's conversation and window group, from the fourth argument", async () => {
+        const assistant = new AssistantApi();
+        const run = vi.fn(() => ({ added: 1 }));
+        const preview = vi.fn(() => ({ summary: "Add a task" }));
+        const single = vi.fn(() => ({ done: true }));
+        assistant.tool("add_task", { run, preview });
+        assistant.tool("mark_done", single);
+        const wire_context = { conversationId: "c-7", group: { id: "g1", name: "Launch" } };
+        const parsed_context = { conversation_id: "c-7", group: { id: "g1", name: "Launch" } };
+        await receiver()("add_task", { title: "Ship" }, "preview", wire_context);
+        await receiver()("add_task", { title: "Ship" }, "run", wire_context);
+        await receiver()("mark_done", { id: "t1" }, "run", { conversationId: null, group: null });
+        expect(preview).toHaveBeenCalledWith({ title: "Ship" }, parsed_context);
+        expect(run).toHaveBeenCalledWith({ title: "Ship" }, parsed_context);
+        expect(single).toHaveBeenCalledWith({ id: "t1" }, "run", { conversation_id: null, group: null });
+    });
+
+    it("reads a missing or partial context as no conversation and no group", async () => {
+        const assistant = new AssistantApi();
+        const run = vi.fn(() => ({}));
+        assistant.tool("list_tasks", { run });
+        await receiver()("list_tasks", {}, "run");
+        await assistant.call("list_tasks", {}, "run", {});
+        await assistant.call("list_tasks", {}, "run", { conversationId: "c-1" });
+        expect(run.mock.calls.map((call: unknown[]) => call[1])).toEqual([
+            { conversation_id: null, group: null },
+            { conversation_id: null, group: null },
+            { conversation_id: "c-1", group: null },
+        ]);
+    });
+
+    it("rejects a malformed context", async () => {
+        const assistant = new AssistantApi();
+        assistant.tool("list_tasks", { run: () => ({}) });
+        await expect(receiver()("list_tasks", {}, "run", { group: "g1" })).rejects.toThrow(/^failed: malformed/);
+        await expect(receiver()("list_tasks", {}, "run", { conversationId: 3 })).rejects.toThrow(/^failed: malformed/);
     });
 
     it("stops answering a tool once unsubscribed", async () => {
