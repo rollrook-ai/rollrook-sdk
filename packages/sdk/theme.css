@@ -356,6 +356,12 @@ html[data-rr-high-contrast] {
 
 ::-webkit-scrollbar-track { background: transparent; }
 
+/* While the view does not show (VisibilityApi), nothing animates */
+
+html[data-rr-hidden] *,
+html[data-rr-hidden] *::before,
+html[data-rr-hidden] *::after { animation-play-state: paused !important; }
+
 @media (prefers-reduced-motion: reduce) {
     *,
     *::before,

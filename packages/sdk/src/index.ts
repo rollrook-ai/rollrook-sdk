@@ -23,6 +23,7 @@ import { ThemeApi } from "./theme.js";
 import { UiApi } from "./ui.js";
 import { UsageApi } from "./usage.js";
 import { VideoApi } from "./video.js";
+import { VisibilityApi } from "./visibility.js";
 
 export { AgentsApi } from "./agents.js";
 export { AppsApi } from "./apps.js";
@@ -170,6 +171,7 @@ export type {
 export { UiApi } from "./ui.js";
 export { UsageApi } from "./usage.js";
 export { VideoApi } from "./video.js";
+export { VisibilityApi } from "./visibility.js";
 export { Wire } from "./wire.js";
 
 /** RollRook's events: `events.on(name, handler)` returns an unsubscribe. */
@@ -248,3 +250,8 @@ export const assistant = new AssistantApi();
 
 /** RollRook's theme as CSS variables. */
 export const theme = new ThemeApi(context, events);
+
+/** Whether the view shows: `<html>` marked while it does not, and timers that hold meanwhile. */
+export const visibility = new VisibilityApi(events);
+
+visibility.install();
