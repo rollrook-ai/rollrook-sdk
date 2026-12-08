@@ -307,6 +307,7 @@ describe("ManifestValidator", () => {
             expect(report.manifest?.list_views.map((view) => view.slot)).toEqual(["dock", "background"]);
             expect(report.manifest?.contributes).toEqual({
                 calendar_title: "Tasks",
+                mention_tool: undefined,
                 list_tools: [
                     { name: "add_task", description: "Add a task.", input: TOOL.input, is_confirmed: false },
                     { name: "delete_task", description: "Delete a task.", input: TOOL.input, is_confirmed: true },
@@ -326,9 +327,21 @@ describe("ManifestValidator", () => {
         it("has no contributions when the manifest names none", () => {
             expect(ManifestValidator.check(VALID).manifest?.contributes).toEqual({
                 calendar_title: undefined,
+                mention_tool: undefined,
                 list_tools: [],
                 skill: undefined,
             });
+        });
+
+        it("reads the tool that reads a mentioned item, and refuses one it does not declare", () => {
+            const report = ManifestValidator.check({
+                ...CONTRIBUTING,
+                contributes: { ...CONTRIBUTING.contributes, mentions: { tool: "add_task" } },
+            });
+            expect(report.manifest?.contributes.mention_tool).toBe("add_task");
+            expect(report.list_problems.map((problem) => [problem.field, problem.severity])).toEqual([["contributes.mentions.tool", "warning"]]);
+            expect(errors_of({ ...CONTRIBUTING, contributes: { ...CONTRIBUTING.contributes, mentions: { tool: "read_task" } } })).toEqual(["contributes.mentions.tool"]);
+            expect(errors_of({ ...CONTRIBUTING, contributes: { ...CONTRIBUTING.contributes, mentions: "add_task" } })).toEqual(["contributes.mentions"]);
         });
 
         it("checks that the skill exists in the folder", () => {

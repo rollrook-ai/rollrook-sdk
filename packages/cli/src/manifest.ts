@@ -62,6 +62,8 @@ export interface AssistantTool {
 export interface PluginContributions {
     /** The plugin's items in RollRook's calendar, under this title; undefined when it shows none. */
     calendar_title: string | undefined;
+    /** The tool, one of `list_tools`, that reads an item the user `@` mentions, by `{ id }`; undefined when the plugin offers none. */
+    mention_tool: string | undefined;
     list_tools: AssistantTool[];
     /** A Markdown file inside the plugin teaching the assistant to use the tools. */
     skill: string | undefined;
@@ -179,7 +181,7 @@ export class ManifestValidator {
     static readonly CALENDAR_TITLE_MAX_LENGTH = 40;
 
     /** The fields `contributes` takes. */
-    static readonly LIST_CONTRIBUTION_FIELDS = ["calendar", "raven"];
+    static readonly LIST_CONTRIBUTION_FIELDS = ["calendar", "mentions", "raven"];
 
     /** The fields a tool takes. */
     static readonly LIST_TOOL_FIELDS = ["name", "description", "input", "confirm"];
@@ -738,6 +740,7 @@ export class ManifestValidator {
     private check_contributes(list_views: PluginView[]): PluginContributions {
         const contributes: PluginContributions = {
             calendar_title: undefined,
+            mention_tool: undefined,
             list_tools: [],
             skill: undefined,
         };
@@ -788,7 +791,37 @@ export class ManifestValidator {
                 }
             }
         }
+        contributes.mention_tool = this.check_mentions(record["mentions"], contributes.list_tools, has_background);
         return contributes;
+    }
+
+    private check_mentions(raw: unknown, list_tools: AssistantTool[], has_background: boolean): string | undefined {
+        const field = "contributes.mentions";
+        if (raw === undefined) {
+            return undefined;
+        }
+        const tool = typeof raw === "object" && raw !== null && !Array.isArray(raw) ? Reflect.get(raw, "tool") : undefined;
+        if (typeof tool !== "string") {
+            this.error(field, "must be { tool }, the name of the plugin's tool in contributes.raven.tools that reads an item by { id }");
+            return undefined;
+        }
+        const declared = list_tools.find((candidate: AssistantTool) => candidate.name === tool);
+        if (declared === undefined) {
+            this.error(`${field}.tool`, `names ${tool}, which is not among contributes.raven.tools`);
+            return undefined;
+        }
+        const properties = Reflect.get(declared.input, "properties");
+        const has_id = typeof properties === "object" && properties !== null && Reflect.has(properties, "id");
+        if (!has_id) {
+            this.warning(`${field}.tool`, `${tool} takes no id property; RollRook's assistant calls it with { id }`);
+        }
+        if (declared.is_confirmed) {
+            this.warning(`${field}.tool`, `${tool} asks the user to confirm each call; a tool that only reads an item should not`);
+        }
+        if (!has_background) {
+            this.warning(field, "has no background view to keep the items published while no view shows");
+        }
+        return tool;
     }
 
     private check_tools(raw: unknown): AssistantTool[] {
