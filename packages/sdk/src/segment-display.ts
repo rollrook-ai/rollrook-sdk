@@ -26,8 +26,6 @@ export interface SegmentPoint {
 export interface SegmentDisplayOptions {
     /** A digit's height in CSS pixels. */
     digit_height: number;
-    /** Whether the colons blink with the seconds, lit on even ones. */
-    is_blinking?: boolean;
 }
 
 /**
@@ -127,22 +125,18 @@ export class SegmentDisplay {
     static readonly GAP_RATIO = 0.3;
     /** The heights of a colon's two dots, as shares of the height. */
     static readonly LIST_COLON_HEIGHTS = [0.32, 0.7];
-    /** The period of the colons' blink: lit for one second, dark for the next. */
-    static readonly BLINK_PERIOD_MS = 2000;
     /** The class of the drawing. */
     static readonly CLASS_NAME = "rr-segment-display";
 
     private static readonly SVG_NAMESPACE = "http://www.w3.org/2000/svg";
 
     private readonly digit_height: number;
-    private readonly is_blinking: boolean;
 
     /**
-     * @param options - the digit height and whether the colons blink
+     * @param options - the digit height
      */
     constructor(options: SegmentDisplayOptions) {
         this.digit_height = options.digit_height;
-        this.is_blinking = options.is_blinking ?? false;
     }
 
     /**
@@ -170,11 +164,10 @@ export class SegmentDisplay {
         const list_unlit: string[] = [];
         const list_lit_strokes: string[] = [];
         const list_unlit_strokes: string[] = [];
-        const list_colons: string[] = [];
         let x = 0;
         for (const character of text) {
             if (character === ":") {
-                list_colons.push(...this.colon_paths(x));
+                list_lit.push(...this.colon_paths(x));
             } else if (character === "-") {
                 list_lit.push(this.horizontal({ from_x: x, to_x: x + this.cell_width("-"), y: this.digit_height / 2, gap: 0 }));
             } else {
@@ -202,32 +195,18 @@ export class SegmentDisplay {
         svg.setAttribute("width", width.toFixed(2));
         svg.setAttribute("height", String(this.digit_height));
         svg.setAttribute("viewBox", `0 0 ${width.toFixed(3)} ${this.digit_height}`);
-        svg.setAttribute("class", this.is_blinking ? `${SegmentDisplay.CLASS_NAME} is-blinking` : SegmentDisplay.CLASS_NAME);
+        svg.setAttribute("class", SegmentDisplay.CLASS_NAME);
         svg.setAttribute("role", "img");
         svg.setAttribute("aria-label", text);
         svg.style.setProperty("--rr-segment-glow", `${(this.digit_height * SegmentDisplay.GLOW_RADIUS_RATIO).toFixed(2)}px`);
-        if (this.is_blinking) {
-            svg.style.setProperty("--rr-segment-blink-delay", `${SegmentDisplay.blink_delay_ms(Date.now())}ms`);
-        }
         const stroke_width = (this.thickness() * 0.85).toFixed(3);
         svg.append(
-            SegmentDisplay.path_element("unlit", [...list_unlit, ...list_colons].join(" ")),
+            SegmentDisplay.path_element("unlit", list_unlit.join(" ")),
             SegmentDisplay.path_element("unlit stroke", list_unlit_strokes.join(" "), stroke_width),
             SegmentDisplay.path_element("lit", list_lit.join(" ")),
             SegmentDisplay.path_element("lit stroke", list_lit_strokes.join(" "), stroke_width),
-            SegmentDisplay.path_element("colons", list_colons.join(" ")),
         );
         return svg;
-    }
-
-    /**
-     * The delay that starts the colons' blink on an even second of the wall clock.
-     *
-     * @param now_ms - the time now, in milliseconds since the epoch
-     * @returns a negative CSS animation delay, in milliseconds
-     */
-    static blink_delay_ms(now_ms: number): number {
-        return -(now_ms % SegmentDisplay.BLINK_PERIOD_MS);
     }
 
     private cell_width(character: string): number {
