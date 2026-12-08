@@ -90,6 +90,16 @@ describe("the view.group event", () => {
     });
 });
 
+describe("the view.group event's null group", () => {
+    it("delivers null when a dock view's stage shows no group", () => {
+        const receiver = new Events();
+        const list_changes: ViewGroupChange[] = [];
+        receiver.on("view.group", (change: ViewGroupChange) => list_changes.push(change));
+        receiver.dispatch("view.group", { group: null });
+        expect(list_changes).toEqual([{ group: null }]);
+    });
+});
+
 describe("MockHost groups", () => {
     it("puts the view outside any group by default", async () => {
         install();

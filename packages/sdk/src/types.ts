@@ -51,14 +51,16 @@ export interface PluginContext {
     instance_id: string;
     theme: Theme;
     /**
-     * The window group a sidebar view shows in as a tab; null in every other
-     * place, and from a RollRook that predates groups. Kept current as the
-     * `view.group` event arrives.
+     * The window group a sidebar view shows in as a tab, or, for a plugin
+     * granted `groups.read`, the group a dock or footbar view's stage shows;
+     * null in every other place, while the stage shows no group, and from a
+     * RollRook that predates groups. Kept current as the `view.group` event
+     * arrives.
      */
     group: ViewGroup | null;
 }
 
-/** A window group of RollRook's stage that a sidebar view shows in as a tab. */
+/** A window group of RollRook's stage: where a sidebar view shows as a tab, or what a stage shows. */
 export interface ViewGroup {
     /** Stays the same while the group is kept. */
     id: string;
@@ -66,9 +68,60 @@ export interface ViewGroup {
     name: string;
 }
 
-/** The `view.group` event: the view's tab moved to another window group, or its group was renamed. */
+/** One of the window groups `groups.list` gives, `{ id, name }`. */
+export type WindowGroup = ViewGroup;
+
+/**
+ * The `view.group` event: a sidebar view's tab moved to another window
+ * group, a dock or footbar view's stage switched group, or the group was
+ * renamed.
+ */
 export interface ViewGroupChange {
-    group: ViewGroup;
+    /** The group now; null when a dock or footbar view's stage shows no group. */
+    group: ViewGroup | null;
+}
+
+/** How a group's stat or ticker item is drawn: `caution` marks what needs attention. */
+export type StatTone = "normal" | "caution";
+
+/**
+ * One count the plugin shows in a window group's row of RollRook's sidebar,
+ * such as the group's overdue tasks.
+ */
+export interface GroupStat {
+    /** The plugin's own id for the stat, unique within its group. */
+    id: string;
+    /** One of RollRook's interface icons by its Lucide name, such as `circle-alert`. */
+    icon: string;
+    /** An integer 0 to 99999; 0 is not shown. */
+    count: number;
+    /** The stat in words, shown as its tooltip, such as `3 overdue`. */
+    label: string;
+    /** `normal` when left out; a `caution` stat shows in every group's row, the others only in the active group's. */
+    tone?: StatTone;
+}
+
+/** One item of the ticker the plugin shows at the right of a window group's tab bar. */
+export interface TickerItem {
+    /** The plugin's own id for the item, unique within its group; `ticker.open` names it. */
+    id: string;
+    text: string;
+    /** A second, quieter part, such as `Overdue · Dec 3`; undefined for none. */
+    detail?: string;
+    tone?: StatTone;
+}
+
+/** The `groups.changed` event: a window group was added, removed, renamed or reordered. */
+export interface GroupsChange {
+    /** Every stage's groups, as `groups.list` gives them. */
+    list_groups: WindowGroup[];
+}
+
+/** The `ticker.open` event: the user clicked one of the plugin's ticker items. */
+export interface TickerOpen {
+    /** The window group whose tab bar showed the item. */
+    group_id: string;
+    item_id: string;
 }
 
 /** Where an assistant tool's request came from, the second argument of its run and preview. */
@@ -828,6 +881,8 @@ export interface EventMap {
     "calendar.move": CalendarMove;
     "view.open": ViewOpen;
     "view.group": ViewGroupChange;
+    "groups.changed": GroupsChange;
+    "ticker.open": TickerOpen;
     "browser.state": BrowserStateChange;
     "browser.page": BrowserPageChange;
     "browser.console": BrowserConsoleMessage;

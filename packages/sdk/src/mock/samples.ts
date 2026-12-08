@@ -65,6 +65,13 @@ export class MockSamples {
     };
 
     /** Code agent sessions, as `agents.list` returns them. */
+    /** The window groups `groups.list` returns, in the sidebar's order. */
+    static readonly LIST_WINDOW_GROUPS: readonly JsonObject[] = [
+        { id: "mock-group-writing", name: "Writing" },
+        { id: "mock-group-launch", name: "Launch" },
+        { id: "mock-group-home", name: "Home" },
+    ];
+
     /** The people `people.list` returns: made-up names on example domains. */
     static readonly LIST_PEOPLE: JsonObject[] = [
         {

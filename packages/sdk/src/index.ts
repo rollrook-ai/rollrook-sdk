@@ -8,6 +8,7 @@ import { CalendarApi } from "./calendar.js";
 import { ContextApi } from "./context.js";
 import { Events } from "./events.js";
 import { FilesApi } from "./files.js";
+import { GroupsApi } from "./groups.js";
 import { MentionsApi } from "./mentions.js";
 import { ModelsApi } from "./models.js";
 import { NetApi } from "./net.js";
@@ -46,6 +47,7 @@ export type { ErrorCode } from "./errors.js";
 export { Events } from "./events.js";
 export type { Unsubscribe } from "./events.js";
 export { FilesApi } from "./files.js";
+export { GroupsApi } from "./groups.js";
 export { MentionsApi } from "./mentions.js";
 export { ModelsApi } from "./models.js";
 export type { GenerationOptions } from "./models.js";
@@ -105,6 +107,8 @@ export type {
     GenerationUsage,
     GrantEntry,
     GrantListing,
+    GroupStat,
+    GroupsChange,
     InstalledApp,
     JsonObject,
     JsonValue,
@@ -137,8 +141,11 @@ export type {
     StageNoFocus,
     StagePageFocus,
     StageWindowFocus,
+    StatTone,
     Theme,
     ThemeColors,
+    TickerItem,
+    TickerOpen,
     ToolContext,
     ToolPhase,
     ToolPreview,
@@ -158,6 +165,7 @@ export type {
     ViewOpen,
     ViewSlot,
     VisibilityChange,
+    WindowGroup,
 } from "./types.js";
 export { UiApi } from "./ui.js";
 export { UsageApi } from "./usage.js";
@@ -228,6 +236,9 @@ export const ui = new UiApi();
 
 /** The plugin's items in RollRook's calendar (`contributes.calendar`). */
 export const calendar = new CalendarApi();
+
+/** RollRook's window groups, and the stats and tickers the plugin shows on them. Needs `groups.read`. */
+export const groups = new GroupsApi();
 
 /** The plugin's items the user can `@` mention to RollRook's assistant (`contributes.mentions`). */
 export const mentions = new MentionsApi();

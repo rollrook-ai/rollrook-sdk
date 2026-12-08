@@ -6,10 +6,26 @@ import { CalendarApi } from "../calendar.js";
 import { ContextApi } from "../context.js";
 import { InvalidParamsError } from "../errors.js";
 import { Events } from "../events.js";
+import { GroupsApi } from "../groups.js";
 import { MentionsApi } from "../mentions.js";
 import { StorageApi } from "../storage.js";
 import { ThemeApi } from "../theme.js";
-import type { CalendarItem, CalendarMove, JsonObject, JsonValue, MentionItem, RavenAnswer, ToolContext, ToolPhase, ViewGroup, ViewSlot } from "../types.js";
+import type {
+    CalendarItem,
+    CalendarMove,
+    GroupStat,
+    JsonObject,
+    JsonValue,
+    MentionItem,
+    RavenAnswer,
+    StatTone,
+    TickerItem,
+    ToolContext,
+    ToolPhase,
+    ViewGroup,
+    ViewSlot,
+    WindowGroup,
+} from "../types.js";
 import { Wire } from "../wire.js";
 import { MockBrowser } from "./mock-browser.js";
 import { MockModels } from "./mock-models.js";
@@ -35,7 +51,12 @@ export interface MockHostOptions {
     show_toolbar?: boolean;
     /** The RollRook version the mock reports. */
     app_version?: string;
-    /** The window group the view shows in as a tab; null, the default, for a view outside any group. */
+    /**
+     * The window group the view is in: a sidebar view's tab group, null by
+     * default; for a dock or footbar view of a plugin granted `groups.read`,
+     * the group its stage shows, the first sample group by default. A dock
+     * or footbar view without `groups.read` has none.
+     */
     group?: ViewGroup | null;
 }
 
@@ -58,9 +79,11 @@ export interface MockView {
  * an overlay, and instances in other frames and tabs of the same origin
  * reach one another through a broadcast channel. A plugin with a background
  * view gets it running in a hidden frame of one open page, which answers
- * assistant tools (`call_tool`) and `calendar.move`; calendar items and
- * mention items are kept in `localStorage` and read with `calendar_items`
- * and `mention_items`.
+ * assistant tools (`call_tool`) and `calendar.move`; calendar items,
+ * mention items and group stats and tickers are kept in `localStorage` and
+ * read with `calendar_items`, `mention_items`, `group_stats` and
+ * `group_tickers`. Window groups start as three samples, changed with
+ * `change_groups`.
  */
 export class MockHost {
     /** The prefix of every `localStorage` key the mock writes. */
@@ -175,20 +198,26 @@ export class MockHost {
     private reported_width: number | undefined = undefined;
     private shown_context: { title: string; detail: string } | undefined = undefined;
     private group: ViewGroup | null;
+    private list_window_groups: WindowGroup[];
     private readonly is_mentions_declared: boolean;
+    private readonly is_group_stats_declared: boolean;
+    private readonly is_group_ticker_declared: boolean;
 
     private constructor(options: MockHostOptions) {
         const manifest = Wire.is_record(options.manifest) ? options.manifest : {};
         this.plugin_id = typeof manifest["id"] === "string" ? manifest["id"] : "dev.plugin";
         this.plugin_version = typeof manifest["version"] === "string" ? manifest["version"] : "0.0.0";
         this.app_version = options.app_version ?? "0.7.0";
-        this.group = options.group ?? null;
-        this.is_mentions_declared = options.manifest === undefined || MockHost.declares_mentions(manifest);
+        this.is_mentions_declared = options.manifest === undefined || MockHost.declares(manifest, "mentions");
+        this.is_group_stats_declared = options.manifest === undefined || MockHost.declares(manifest, "groupStats");
+        this.is_group_ticker_declared = options.manifest === undefined || MockHost.declares(manifest, "groupTicker");
         this.instance_id = `mock-${Math.random().toString(36).slice(2, 10)}`;
         this.list_views = MockHost.read_views(manifest);
         this.view = MockHost.pick_view(this.list_views, options.view_id);
         this.map_setting_defaults = MockHost.read_setting_defaults(manifest);
         this.set_permissions = MockHost.granted_permissions(options);
+        this.list_window_groups = MockSamples.LIST_WINDOW_GROUPS.map((group: JsonObject) => Wire.view_group(group));
+        this.group = this.starting_group(options.group);
         this.raven_delay_ms = options.raven_delay_ms ?? MockHost.RAVEN_DELAY_MS;
         this.is_dark = options.is_dark ?? MockHost.stored_flag(MockHost.THEME_KEY, "dark") ?? MockHost.prefers_dark();
         this.is_high_contrast = options.is_high_contrast ?? MockHost.stored_flag(MockHost.CONTRAST_KEY, "on") ?? false;
@@ -347,12 +376,61 @@ export class MockHost {
      * @param group - the window group the tab is in now
      */
     move_to_group(group: ViewGroup): void {
-        this.group = { id: group.id, name: group.name };
-        const context: unknown = Reflect.get(globalThis, ContextApi.GLOBAL_NAME);
-        if (Wire.is_record(context)) {
-            context["group"] = { ...this.group };
+        this.change_view_group(group);
+    }
+
+    /**
+     * Switch the stage to another window group, or to none, as the user
+     * would in RollRook: every dock and footbar view of a plugin granted
+     * `groups.read`, in every open page, gets the group as its context's
+     * `group` and `view.group`.
+     *
+     * @param group - the group the stage shows now, null for none
+     */
+    switch_stage_group(group: ViewGroup | null): void {
+        const payload: JsonObject = { group: group === null ? null : { id: group.id, name: group.name } };
+        this.channel?.postMessage({ kind: "stage.group", payload });
+        this.receive_stage_group(payload);
+    }
+
+    /**
+     * Add, remove, rename or reorder window groups, as the user would in
+     * RollRook: every view of a plugin granted `groups.read`, in every open
+     * page, gets `groups.changed` when the list differs, and a view whose
+     * group was renamed gets `view.group`.
+     *
+     * @param list_groups - every group now, in the sidebar's order
+     */
+    change_groups(list_groups: readonly WindowGroup[]): void {
+        const payload: JsonObject = { groups: list_groups.map((group: WindowGroup) => ({ id: group.id, name: group.name })) };
+        this.channel?.postMessage({ kind: "groups.changed", payload });
+        this.receive_groups_change(payload);
+    }
+
+    /**
+     * Click one of the plugin's ticker items, as the user would in a window
+     * group's tab bar: `ticker.open` goes to the plugin's sidebar view shown
+     * as a tab in that group, else its first dock view, else its first
+     * sidebar view, else its background view, in every open page showing it.
+     *
+     * @param group_id - the group whose tab bar showed the item
+     * @param item_id - the item's id
+     */
+    open_ticker_item(group_id: string, item_id: string): void {
+        const payload: JsonObject = { groupId: group_id, itemId: item_id };
+        this.channel?.postMessage({ kind: "ticker.open", payload });
+        if (this.receives_ticker_open(group_id)) {
+            this.emit("ticker.open", payload);
         }
-        this.emit("view.group", { group: { ...this.group } });
+    }
+
+    /**
+     * The window groups the mock's stages hold now.
+     *
+     * @returns the groups, in the sidebar's order
+     */
+    window_groups(): WindowGroup[] {
+        return this.list_window_groups.map((group: WindowGroup) => ({ ...group }));
     }
 
     /**
@@ -388,6 +466,24 @@ export class MockHost {
         const stored = localStorage.getItem(this.mentions_key());
         const value: unknown = stored === null ? [] : JSON.parse(stored);
         return Array.isArray(value) ? value.filter((item: unknown): item is JsonObject => Wire.is_record(item) && Wire.is_json(item)) : [];
+    }
+
+    /**
+     * The counts the plugin last showed in window groups' sidebar rows.
+     *
+     * @returns each group's stats by its id, in wire form, as RollRook received them
+     */
+    group_stats(): Record<string, JsonObject[]> {
+        return MockHost.read_group_map(localStorage.getItem(this.group_stats_key()));
+    }
+
+    /**
+     * The ticker items the plugin last showed in window groups' tab bars.
+     *
+     * @returns each group's items by its id, in wire form, as RollRook received them
+     */
+    group_tickers(): Record<string, JsonObject[]> {
+        return MockHost.read_group_map(localStorage.getItem(this.group_tickers_key()));
     }
 
     /**
@@ -610,6 +706,12 @@ export class MockHost {
                 return this.calendar_events(params);
             case "mentions.publish":
                 return this.mentions_publish(params);
+            case "groups.list":
+                return { groups: this.list_window_groups.map((group: WindowGroup) => ({ id: group.id, name: group.name })) };
+            case "groups.publishStats":
+                return this.groups_publish_stats(params);
+            case "groups.publishTicker":
+                return this.groups_publish_ticker(params);
             case "calendar.openEvent":
                 MockHost.string_param(params, "id");
                 this.toolbar?.toast("RollRook would show this event on its calendar");
@@ -815,9 +917,189 @@ export class MockHost {
         return {};
     }
 
-    private static declares_mentions(manifest: Record<string, unknown>): boolean {
+    private static declares(manifest: Record<string, unknown>, contribution: string): boolean {
         const contributes = manifest["contributes"];
-        return Wire.is_record(contributes) && Wire.is_record(contributes["mentions"]);
+        return Wire.is_record(contributes) && Wire.is_record(contributes[contribution]);
+    }
+
+    private starting_group(group: ViewGroup | null | undefined): ViewGroup | null {
+        if (this.view.slot !== "dock" && this.view.slot !== "footbar") {
+            return group ?? null;
+        }
+        if (!this.is_granted("groups.read")) {
+            return null;
+        }
+        if (group !== undefined) {
+            return group;
+        }
+        return this.list_window_groups[0] ?? null;
+    }
+
+    private shows_stage_group(): boolean {
+        return (this.view.slot === "dock" || this.view.slot === "footbar") && this.is_granted("groups.read");
+    }
+
+    private change_view_group(group: ViewGroup | null): void {
+        this.group = group === null ? null : { id: group.id, name: group.name };
+        const context: unknown = Reflect.get(globalThis, ContextApi.GLOBAL_NAME);
+        if (Wire.is_record(context)) {
+            context["group"] = this.group === null ? null : { ...this.group };
+        }
+        this.emit("view.group", { group: this.group === null ? null : { ...this.group } });
+    }
+
+    private receive_stage_group(payload: JsonObject): void {
+        if (!this.shows_stage_group()) {
+            return;
+        }
+        const group = payload["group"];
+        this.change_view_group(group === null || group === undefined ? null : Wire.view_group(group));
+    }
+
+    private receive_groups_change(payload: JsonObject): void {
+        const list_groups = Wire.window_groups(payload);
+        if (JSON.stringify(list_groups) === JSON.stringify(this.list_window_groups)) {
+            return;
+        }
+        this.list_window_groups = list_groups;
+        if (!this.is_granted("groups.read")) {
+            return;
+        }
+        this.emit("groups.changed", { groups: list_groups.map((group: WindowGroup) => ({ id: group.id, name: group.name })) });
+        const current = this.group;
+        const renamed = current === null ? undefined : list_groups.find((group: WindowGroup) => group.id === current.id && group.name !== current.name);
+        if (renamed !== undefined) {
+            this.change_view_group(renamed);
+        }
+    }
+
+    private receives_ticker_open(group_id: string): boolean {
+        if (this.view.slot === "sidebar" && this.group !== null) {
+            return this.group.id === group_id;
+        }
+        const opened = this.list_views.find((candidate: MockView) => candidate.slot === "dock")
+            ?? this.list_views.find((candidate: MockView) => candidate.slot === "sidebar")
+            ?? this.list_views.find((candidate: MockView) => candidate.slot === "background");
+        return opened?.id === this.view.id;
+    }
+
+    private group_stats_key(): string {
+        return `${MockHost.STORAGE_PREFIX}/${this.plugin_id}/group-stats`;
+    }
+
+    private group_tickers_key(): string {
+        return `${MockHost.STORAGE_PREFIX}/${this.plugin_id}/group-tickers`;
+    }
+
+    private static read_group_map(stored: string | null): Record<string, JsonObject[]> {
+        const value: unknown = stored === null ? {} : JSON.parse(stored);
+        const map_by_group: Record<string, JsonObject[]> = {};
+        if (!Wire.is_record(value)) {
+            return map_by_group;
+        }
+        for (const [group_id, list_values] of Object.entries(value)) {
+            if (Array.isArray(list_values)) {
+                map_by_group[group_id] = list_values.filter((entry: unknown): entry is JsonObject => Wire.is_record(entry) && Wire.is_json(entry));
+            }
+        }
+        return map_by_group;
+    }
+
+    private static tone_param(record: Record<string, unknown>): StatTone | undefined {
+        const tone = record["tone"];
+        if (tone === undefined || tone === null) {
+            return undefined;
+        }
+        if (tone !== "normal" && tone !== "caution") {
+            throw new Error(`invalid: the tone ${String(tone)} is not normal or caution`);
+        }
+        return tone;
+    }
+
+    private static group_entries(params: Record<string, unknown>, key: string, what: string): Array<[string, unknown[]]> {
+        const map_by_group = params[key];
+        if (!Wire.is_record(map_by_group)) {
+            throw new Error(`invalid: ${key} must be an object of arrays by group id`);
+        }
+        const list_entries: Array<[string, unknown[]]> = [];
+        for (const [group_id, list_values] of Object.entries(map_by_group)) {
+            if (!Array.isArray(list_values)) {
+                throw new Error(`invalid: ${key}.${group_id} must be an array`);
+            }
+            list_entries.push([group_id, list_values]);
+        }
+        MockHost.invalid_on_fault(() => GroupsApi.groups_of(Object.fromEntries(list_entries), what));
+        return list_entries;
+    }
+
+    private static invalid_on_fault(check: () => void): void {
+        try {
+            check();
+        } catch (err: unknown) {
+            if (err instanceof InvalidParamsError) {
+                throw new Error(`invalid: ${err.message}`, { cause: err });
+            }
+            throw err;
+        }
+    }
+
+    private groups_publish_stats(params: Record<string, unknown>): JsonValue {
+        if (!this.is_group_stats_declared) {
+            throw new Error("permission: groups.publishStats needs contributes.groupStats in the manifest");
+        }
+        const map_stored: Record<string, JsonObject[]> = {};
+        for (const [group_id, list_values] of MockHost.group_entries(params, "stats", "groups.publishStats")) {
+            const list_stats: GroupStat[] = list_values.map((value: unknown): GroupStat => {
+                if (
+                    !Wire.is_record(value)
+                    || typeof value["id"] !== "string"
+                    || typeof value["icon"] !== "string"
+                    || typeof value["count"] !== "number"
+                    || typeof value["label"] !== "string"
+                ) {
+                    throw new Error(`invalid: each stat of ${group_id} has an id, an icon, a count and a label`);
+                }
+                return {
+                    id: value["id"],
+                    icon: value["icon"],
+                    count: value["count"],
+                    label: value["label"],
+                    tone: MockHost.tone_param(value),
+                };
+            });
+            MockHost.invalid_on_fault(() => GroupsApi.check_stats(group_id, list_stats));
+            map_stored[group_id] = list_stats.map((stat: GroupStat) => Wire.group_stat_to_wire(stat));
+        }
+        localStorage.setItem(this.group_stats_key(), JSON.stringify(map_stored));
+        return {};
+    }
+
+    private groups_publish_ticker(params: Record<string, unknown>): JsonValue {
+        if (!this.is_group_ticker_declared) {
+            throw new Error("permission: groups.publishTicker needs contributes.groupTicker in the manifest");
+        }
+        const map_stored: Record<string, JsonObject[]> = {};
+        for (const [group_id, list_values] of MockHost.group_entries(params, "tickers", "groups.publishTicker")) {
+            const list_items: TickerItem[] = list_values.map((value: unknown): TickerItem => {
+                if (!Wire.is_record(value) || typeof value["id"] !== "string" || typeof value["text"] !== "string") {
+                    throw new Error(`invalid: each ticker item of ${group_id} has an id and a text`);
+                }
+                const detail = value["detail"];
+                if (detail !== undefined && detail !== null && typeof detail !== "string") {
+                    throw new Error(`invalid: the ticker item ${value["id"]}'s detail is not a string`);
+                }
+                return {
+                    id: value["id"],
+                    text: value["text"],
+                    detail: typeof detail === "string" ? detail : undefined,
+                    tone: MockHost.tone_param(value),
+                };
+            });
+            MockHost.invalid_on_fault(() => GroupsApi.check_ticker(group_id, list_items));
+            map_stored[group_id] = list_items.map((item: TickerItem) => Wire.ticker_item_to_wire(item));
+        }
+        localStorage.setItem(this.group_tickers_key(), JSON.stringify(map_stored));
+        return {};
     }
 
     private theme(): JsonObject {
@@ -853,6 +1135,7 @@ export class MockHost {
         "files.pick",
         "view.group",
         "mentions",
+        "groups",
     ];
 
     private change_theme(): void {
@@ -898,6 +1181,19 @@ export class MockHost {
             this.emit("calendar.move", data["payload"]);
         } else if (data["kind"] === "view.open" && Wire.is_record(data["payload"]) && Wire.is_json(data["payload"])) {
             this.receive_view_open(data["payload"] as JsonObject);
+        } else if (data["kind"] === "stage.group" && Wire.is_record(data["payload"]) && Wire.is_json(data["payload"])) {
+            this.receive_stage_group(data["payload"] as JsonObject);
+        } else if (data["kind"] === "groups.changed" && Wire.is_record(data["payload"]) && Wire.is_json(data["payload"])) {
+            this.receive_groups_change(data["payload"] as JsonObject);
+        } else if (
+            data["kind"] === "ticker.open"
+            && Wire.is_record(data["payload"])
+            && typeof data["payload"]["groupId"] === "string"
+            && Wire.is_json(data["payload"])
+        ) {
+            if (this.receives_ticker_open(data["payload"]["groupId"])) {
+                this.emit("ticker.open", data["payload"]);
+            }
         }
     }
 
@@ -929,6 +1225,7 @@ export class MockHost {
             video: "video",
             people: "people.read",
             browser: "browser",
+            groups: "groups.read",
         };
         if (method === "audio.activity") {
             if (!this.is_granted("audio:activity") && !this.is_granted("audio")) {

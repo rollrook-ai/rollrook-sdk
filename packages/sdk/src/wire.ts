@@ -34,6 +34,8 @@ import type {
     GenerationRequest,
     GrantEntry,
     GrantListing,
+    GroupStat,
+    GroupsChange,
     InstalledApp,
     JsonObject,
     JsonValue,
@@ -62,6 +64,8 @@ import type {
     ReverbRoom,
     SettingValues,
     Theme,
+    TickerItem,
+    TickerOpen,
     ToolContext,
     UsageAccount,
     UsageLimit,
@@ -72,6 +76,7 @@ import type {
     ViewOpen,
     ViewSlot,
     VisibilityChange,
+    WindowGroup,
 } from "./types.js";
 
 /**
@@ -685,12 +690,44 @@ export class Wire {
 
     /**
      * @param raw - the `view.group` payload
-     * @returns the window group the view's tab is now in
+     * @returns the window group the view is in now, null for none
      */
     static view_group_change(raw: unknown): ViewGroupChange {
         const record = Wire.record(raw, "view.group");
+        const group = record["group"];
         return {
-            group: Wire.view_group(record["group"]),
+            group: group === undefined || group === null ? null : Wire.view_group(group),
+        };
+    }
+
+    /**
+     * @param raw - the `groups.list` reply or the `groups.changed` payload
+     * @returns every stage's window groups, in the sidebar's order
+     */
+    static window_groups(raw: unknown): WindowGroup[] {
+        const record = Wire.record(raw, "groups");
+        return Wire.array(record, "groups", "groups").map((group: unknown) => Wire.view_group(group));
+    }
+
+    /**
+     * @param raw - the `groups.changed` payload
+     * @returns the window groups now
+     */
+    static groups_change(raw: unknown): GroupsChange {
+        return {
+            list_groups: Wire.window_groups(raw),
+        };
+    }
+
+    /**
+     * @param raw - the `ticker.open` payload
+     * @returns the group and the ticker item the user clicked
+     */
+    static ticker_open(raw: unknown): TickerOpen {
+        const record = Wire.record(raw, "ticker.open");
+        return {
+            group_id: Wire.string(record, "groupId", "ticker.open"),
+            item_id: Wire.string(record, "itemId", "ticker.open"),
         };
     }
 
@@ -722,6 +759,41 @@ export class Wire {
             conversationId: context.conversation_id,
             group: context.group === null ? null : { id: context.group.id, name: context.group.name },
         };
+    }
+
+    /**
+     * @param stat - one group stat, with the SDK's names
+     * @returns the stat in wire form, its unset tone left out
+     */
+    static group_stat_to_wire(stat: GroupStat): JsonObject {
+        const record: JsonObject = {
+            id: stat.id,
+            icon: stat.icon,
+            count: stat.count,
+            label: stat.label,
+        };
+        if (stat.tone !== undefined) {
+            record["tone"] = stat.tone;
+        }
+        return record;
+    }
+
+    /**
+     * @param item - one ticker item, with the SDK's names
+     * @returns the item in wire form, its unset fields left out
+     */
+    static ticker_item_to_wire(item: TickerItem): JsonObject {
+        const record: JsonObject = {
+            id: item.id,
+            text: item.text,
+        };
+        if (item.detail !== undefined) {
+            record["detail"] = item.detail;
+        }
+        if (item.tone !== undefined) {
+            record["tone"] = item.tone;
+        }
+        return record;
     }
 
     /**

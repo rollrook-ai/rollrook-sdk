@@ -28,6 +28,8 @@ export class Events {
         "calendar.move": (raw: unknown) => Wire.calendar_move(raw),
         "view.open": (raw: unknown) => Wire.view_open(raw),
         "view.group": (raw: unknown) => Wire.view_group_change(raw),
+        "groups.changed": (raw: unknown) => Wire.groups_change(raw),
+        "ticker.open": (raw: unknown) => Wire.ticker_open(raw),
         "browser.state": (raw: unknown) => Wire.browser_state(raw),
         "browser.page": (raw: unknown) => Wire.browser_page_change(raw),
         "browser.console": (raw: unknown) => Wire.browser_console(raw),
