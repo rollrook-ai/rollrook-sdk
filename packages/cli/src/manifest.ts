@@ -64,6 +64,10 @@ export interface PluginContributions {
     calendar_title: string | undefined;
     /** The tool, one of `list_tools`, that reads an item the user `@` mentions, by `{ id }`; undefined when the plugin offers none. */
     mention_tool: string | undefined;
+    /** The title of the counts the plugin shows beside window groups in the sidebar; undefined when it shows none. */
+    group_stats_title: string | undefined;
+    /** The title of the ticker the plugin shows in window groups' tab bars; undefined when it shows none. */
+    group_ticker_title: string | undefined;
     list_tools: AssistantTool[];
     /** A Markdown file inside the plugin teaching the assistant to use the tools. */
     skill: string | undefined;
@@ -181,8 +185,14 @@ export class ManifestValidator {
     /** The longest the calendar layer's title may be. */
     static readonly CALENDAR_TITLE_MAX_LENGTH = 40;
 
+    /** The longest the title of a plugin's group stats or group ticker may be. */
+    static readonly GROUP_CONTRIBUTION_TITLE_MAX_LENGTH = 40;
+
+    /** The permission that opens the publishing of group stats and tickers. */
+    static readonly GROUPS_PERMISSION = "groups.read";
+
     /** The fields `contributes` takes. */
-    static readonly LIST_CONTRIBUTION_FIELDS = ["calendar", "mentions", "raven"];
+    static readonly LIST_CONTRIBUTION_FIELDS = ["calendar", "groupStats", "groupTicker", "mentions", "raven"];
 
     /** The fields a tool takes. */
     static readonly LIST_TOOL_FIELDS = ["name", "description", "input", "confirm"];
@@ -361,7 +371,7 @@ export class ManifestValidator {
         }
         const list_settings = this.check_settings();
         const list_permissions = this.check_permissions();
-        const contributes = this.check_contributes(list_views);
+        const contributes = this.check_contributes(list_views, list_permissions);
         const min_rollrook = this.text_field("minRollRook", false);
         if (min_rollrook !== undefined && !ManifestValidator.SEMVER_PATTERN.test(min_rollrook)) {
             this.error("minRollRook", `${min_rollrook} is not a semantic version`);
@@ -738,10 +748,12 @@ export class ManifestValidator {
         return typeof value === "object" && Object.values(value).every((item: unknown) => ManifestValidator.is_json(item));
     }
 
-    private check_contributes(list_views: PluginView[]): PluginContributions {
+    private check_contributes(list_views: PluginView[], list_permissions: string[]): PluginContributions {
         const contributes: PluginContributions = {
             calendar_title: undefined,
             mention_tool: undefined,
+            group_stats_title: undefined,
+            group_ticker_title: undefined,
             list_tools: [],
             skill: undefined,
         };
@@ -793,7 +805,28 @@ export class ManifestValidator {
             }
         }
         contributes.mention_tool = this.check_mentions(record["mentions"], contributes.list_tools, has_background);
+        const has_groups = list_permissions.includes(ManifestValidator.GROUPS_PERMISSION);
+        contributes.group_stats_title = this.check_group_contribution("groupStats", record["groupStats"], "counts beside window groups in the sidebar", has_groups);
+        contributes.group_ticker_title = this.check_group_contribution("groupTicker", record["groupTicker"], "a ticker in window groups' tab bars", has_groups);
         return contributes;
+    }
+
+    private check_group_contribution(key: string, raw: unknown, shown: string, has_groups: boolean): string | undefined {
+        const field = `contributes.${key}`;
+        if (raw === undefined) {
+            return undefined;
+        }
+        const title = typeof raw === "object" && raw !== null && !Array.isArray(raw) ? Reflect.get(raw, "title") : undefined;
+        const max_length = ManifestValidator.GROUP_CONTRIBUTION_TITLE_MAX_LENGTH;
+        if (typeof title !== "string" || title.trim() === "" || title.length > max_length) {
+            this.error(field, `must be { title }, 1 to ${max_length} characters, naming the ${shown} the plugin shows`);
+            return undefined;
+        }
+        if (!has_groups) {
+            this.error(field, `needs the ${ManifestValidator.GROUPS_PERMISSION} permission; RollRook refuses to show ${shown} without it`);
+            return undefined;
+        }
+        return title;
     }
 
     private check_mentions(raw: unknown, list_tools: AssistantTool[], has_background: boolean): string | undefined {

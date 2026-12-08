@@ -313,6 +313,8 @@ describe("ManifestValidator", () => {
             expect(report.manifest?.contributes).toEqual({
                 calendar_title: "Tasks",
                 mention_tool: undefined,
+                group_stats_title: undefined,
+                group_ticker_title: undefined,
                 list_tools: [
                     { name: "add_task", description: "Add a task.", input: TOOL.input, is_confirmed: false },
                     { name: "delete_task", description: "Delete a task.", input: TOOL.input, is_confirmed: true },
@@ -333,6 +335,8 @@ describe("ManifestValidator", () => {
             expect(ManifestValidator.check(VALID).manifest?.contributes).toEqual({
                 calendar_title: undefined,
                 mention_tool: undefined,
+                group_stats_title: undefined,
+                group_ticker_title: undefined,
                 list_tools: [],
                 skill: undefined,
             });
@@ -347,6 +351,30 @@ describe("ManifestValidator", () => {
             expect(report.list_problems.map((problem) => [problem.field, problem.severity])).toEqual([["contributes.mentions.tool", "warning"]]);
             expect(errors_of({ ...CONTRIBUTING, contributes: { ...CONTRIBUTING.contributes, mentions: { tool: "read_task" } } })).toEqual(["contributes.mentions.tool"]);
             expect(errors_of({ ...CONTRIBUTING, contributes: { ...CONTRIBUTING.contributes, mentions: "add_task" } })).toEqual(["contributes.mentions"]);
+        });
+
+        it("reads the group stats' and ticker's titles with groups.read", () => {
+            const report = ManifestValidator.check({
+                ...VALID,
+                permissions: ["groups.read"],
+                contributes: { groupStats: { title: "Tasks" }, groupTicker: { title: "x".repeat(40) } },
+            });
+            expect(report.list_problems).toEqual([]);
+            expect(report.manifest?.contributes.group_stats_title).toBe("Tasks");
+            expect(report.manifest?.contributes.group_ticker_title).toBe("x".repeat(40));
+        });
+
+        it("refuses group stats and a ticker without groups.read", () => {
+            expect(errors_of({ ...VALID, contributes: { groupStats: { title: "Tasks" }, groupTicker: { title: "Tasks" } } }))
+                .toEqual(["contributes.groupStats", "contributes.groupTicker"]);
+        });
+
+        it("refuses a group stats or ticker title that is missing, empty or long", () => {
+            const with_groups = { ...VALID, permissions: ["groups.read"] };
+            expect(errors_of({ ...with_groups, contributes: { groupStats: {} } })).toEqual(["contributes.groupStats"]);
+            expect(errors_of({ ...with_groups, contributes: { groupStats: "Tasks" } })).toEqual(["contributes.groupStats"]);
+            expect(errors_of({ ...with_groups, contributes: { groupTicker: { title: " " } } })).toEqual(["contributes.groupTicker"]);
+            expect(errors_of({ ...with_groups, contributes: { groupTicker: { title: "x".repeat(41) } } })).toEqual(["contributes.groupTicker"]);
         });
 
         it("checks that the skill exists in the folder", () => {
