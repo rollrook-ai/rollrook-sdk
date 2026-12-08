@@ -59,13 +59,14 @@ A RollRook plugin is a web bundle (HTML, CSS, TypeScript bundled by Vite) that R
 
 A plugin needs at least one `dock`, `sidebar` or `footbar` view; popovers and the settings view are opened from those or from Settings. The older form `"main": "index.html"` still works as one dock view. Bump `version` for every package you hand out.
 
-## Calendar items and assistant tools
+## Calendar items, mentions and assistant tools
 
 `contributes` adds the plugin to RollRook's own features:
 
 ```json
 "contributes": {
   "calendar": { "title": "Tasks" },
+  "mentions": { "tool": "get_task" },
   "raven": {
     "tools": [
       { "name": "add_task", "description": "Add a task.", "input": { "type": "object", "properties": { "title": { "type": "string" } }, "required": ["title"] } },
@@ -77,8 +78,9 @@ A plugin needs at least one `dock`, `sidebar` or `footbar` view; popovers and th
 ```
 
 - **Calendar.** `calendar.publish(list_items)` replaces the plugin's items on the calendar page, shown as a layer named `title`. An item is `{ id, title, start?, end?, due?, is_all_day?, is_done?, color? }`: times ISO 8601 (`2026-12-03T15:00:00+08:00` or a date alone); a `start` and an `end` make a block (`end` exclusive: an all-day block ends at the next midnight), a `due` alone a deadline; `color` `#rrggbb`; at most 2000. A click arrives as `calendar.open` (`{ id }`) in the first dock view, which RollRook shows first; a drag as `calendar.move` (`{ id, start, end, due }`) in the background view, after which the plugin saves the change and publishes again.
+- **Mentions.** `mentions.publish(list_items)` replaces the items the user can `@` mention in the assistant's box (the dock, the launcher and the Chrome panel), such as meetings or documents. An item is `{ id, title, subtitle?, index?, kind, updated_at }`: `index` a short stable id the user reads and writes (`MTG-0042`: letters, digits, dashes, underscores), which the mention is written as (`@MTG-0042`; the title's first words without one); `kind` a word such as `Meeting`; `updated_at` ISO 8601; at most 500, so publish the likeliest. `contributes.mentions.tool` names one of the plugin's own tools that reads an item by `{ id }`: a request naming an item tells the assistant its title and index and that tool, and the assistant calls it for what it needs, so nothing large rides in the request. Publish from the background view as the items change.
 - **Assistant tools.** Each tool needs a `background` view, where it runs. Register its handler there with `assistant.tool(name, { run, preview? })`; the assistant sees it as `<prefix>_<name>` (`tasks_add_task`), the page answers to `name`. `run(input)` returns a JSON object, which may carry `summary` (the line the conversation shows) and `undo: { tool, input }` (offered as Undo), and `open: { view?, state? }` (offered as Open: RollRook shows that dock or sidebar view and sends it `view.open` with `state`, at most 4 KB of JSON, such as the id of the document the tool made; register `events.on("view.open", ...)` as the page starts). A tool marked `confirm: true` is first previewed: `preview(input)` changes nothing and returns `{ summary }`, which the user approves before `run`. Throw to report a failure; names are snake_case, at most 32 characters. `skill` is a markdown file teaching the assistant to use the tools; its front matter's `description` is kept.
-- The background page owns the data: the views send it changes through `plugin.broadcast` and it answers with the new state, so one writer saves and publishes. In the mock host it runs in a hidden frame of one open page; `MockHost.current()?.call_tool(name, input, phase)`, `open_calendar_item(id)`, `move_calendar_item(move)` and `open_view_at(view_id, state)` drive it as RollRook would.
+- The background page owns the data: the views send it changes through `plugin.broadcast` and it answers with the new state, so one writer saves and publishes. In the mock host it runs in a hidden frame of one open page; `MockHost.current()?.call_tool(name, input, phase)`, `open_calendar_item(id)`, `move_calendar_item(move)` and `open_view_at(view_id, state)` drive it as RollRook would; `calendar_items()` and `mention_items()` give what it last published.
 
 ## Settings
 
@@ -119,7 +121,7 @@ The user sees the list when installing and grants it once. A call without its pe
 
 ```ts
 import "@rollrook-ai/sdk/theme.css";
-import { agents, apps, assets, assistant, audio, browser, calendar, context, events, files, models, net, people, plugin, raven, settings, stage, storage, system, theme, ui, usage, video } from "@rollrook-ai/sdk";
+import { agents, apps, assets, assistant, audio, browser, calendar, context, events, files, mentions, models, net, people, plugin, raven, settings, stage, storage, system, theme, ui, usage, video } from "@rollrook-ai/sdk";
 ```
 
 | Call | Returns | Permission |
@@ -144,6 +146,7 @@ import { agents, apps, assets, assistant, audio, browser, calendar, context, eve
 | `system.search_cities(query)` | `City[]` (`{ name, time_zone_id }`), up to 8, from the Mac's time zones and Apple Maps | |
 | `plugin.broadcast(message)` | sends JSON to the plugin's other views and instances, as `message` | |
 | `calendar.publish(list_items)` | replaces the plugin's items on the calendar | `contributes.calendar` |
+| `mentions.publish(list_items)` | replaces the plugin's items offered to `@` in the assistant's box | `contributes.mentions` |
 | `calendar.events(start, end)` / `calendar.open_event(id)` | `CalendarEvent[]`: `{ id, title, start, end, is_all_day, calendar, calendar_color, location, notes, url, organizer, list_attendees, is_recurring }`; shows an event on RollRook's calendar | `calendar.read` |
 | `assistant.tool(name, handler)` | registers a tool's `run` (and `preview`); an unsubscribe | `contributes.raven.tools` |
 | `raven.ask(prompt, conversation_id?)` | the conversation's id | `raven` |

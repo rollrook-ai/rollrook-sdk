@@ -67,6 +67,7 @@ Required: `id`, `name`, `version`, and `views` or `main`. Everything else is opt
 ```json
 "contributes": {
   "calendar": { "title": "Tasks" },
+  "mentions": { "tool": "get_task" },
   "raven": {
     "tools": [
       { "name": "add_task", "description": "Add a task.", "input": { "type": "object", "properties": { "title": { "type": "string" } }, "required": ["title"] } },
@@ -78,6 +79,7 @@ Required: `id`, `name`, `version`, and `views` or `main`. Everything else is opt
 ```
 
 - `calendar`: `{ title }`, 1 to 40 characters: the plugin's items show on the calendar page as a layer of that name. Opens `calendar.publish` to the plugin.
+- `mentions`: `{ tool }`, the name of one of the plugin's own `raven.tools`, which reads an item by `{ id }`: the plugin's items are offered to `@` in the assistant's box. Opens `mentions.publish` to the plugin. The tool should take an `id` property and not ask for `confirm`.
 - `raven`: tools and a skill for RollRook's assistant. `tools` holds at most 40, each `{ name, description, input, confirm }`: `name` snake_case (lowercase letters and digits in words joined by single underscores, a letter first), at most 32 characters, unique in the plugin; `description` not empty; `input` a JSON Schema of an object, `{ "type": "object" }` when left out; `confirm` false by default. A plugin with tools has a `background` view. `skill` is a markdown file in the plugin, given to the assistant as a skill; front matter's `description` is kept.
 
 ### Calendar items
@@ -85,6 +87,12 @@ Required: `id`, `name`, `version`, and `views` or `main`. Everything else is opt
 `calendar.publish({ items })` replaces all the plugin's items. An item is `{ id, title, start?, end?, due?, isAllDay?, isDone?, color? }`: `id` 1 to 200 characters, unique among the items; times ISO 8601 (`2026-12-03T15:00:00+08:00`, or a date alone, `2026-12-03`, taken at the start of that day on the Mac); `color` `#rrggbb`, the stage's ink when left out. At most 2000 items. An item has both `start` and `end` (a block; `end` is exclusive, so an all-day block ends at the next midnight), or neither and a `due` (a deadline). RollRook keeps the last items it was given, so the calendar shows them before the plugin loads.
 
 A click on an item sends `calendar.open { id }` to the plugin's first dock view (else its first sidebar view, else its background view), which RollRook shows first. A drag sends `calendar.move { id, start?, end?, due? }`, the new times with the Mac's offset, to the background view (else every loaded view); RollRook shows the item at its new time at once, and the plugin updates its data and publishes again.
+
+### Mention items
+
+`mentions.publish({ items })` replaces all the items the plugin offers to `@` mentions in the assistant's box (the dock, the launcher and RollRook's Chrome panel). An item is `{ id, title, subtitle?, index?, kind, updatedAt }`: `id` 1 to 200 characters, unique among the items, the id the reading tool takes; `title` 1 to 200 characters; `subtitle` at most 200, a second line such as a date; `index` a short id the user reads and writes, stable for the item, such as `MTG-0042` (letters, digits, dashes and underscores, a letter or digit first, at most 32 characters, unique among the items, case aside); `kind` 1 to 40 characters, what the item is (`Meeting`); `updatedAt` ISO 8601, when it last changed. At most 500 items: publish the ones the user is likeliest to name, such as the most recent. RollRook keeps the last items it was given, so they are offered before the plugin loads, and offers none while the plugin is off or locked.
+
+Typing `@` and part of an item's title, subtitle or index offers it, after the stage's windows, conversations and people, those whose title or index starts with what was typed first, then the most recently updated. Choosing one writes its mention: `@` and its index (`@MTG-0042`), or without an index the first words of its title joined by dashes (`@Weekly-sync`), numbered from 2 when another item's mention is the same. Writing the mention by hand works as well. A request that names an item tells the assistant, in a line under it, the item's kind, title, index and subtitle and the tool that reads it, as the assistant calls it, with its input (`Read it with meetings_get {"id":"m-1"}`); the assistant calls the tool for what the request needs. Nothing of the item rides in the request itself, so a large one (a transcript) is read only when asked for; the tool may take more properties than `id`, such as whether to include it.
 
 ### The assistant's tools
 
@@ -112,7 +120,7 @@ Only the page's own main frame, served from `rollrook-plugin://<id>/`, may call:
 
 The promise resolves with the method's result, always a JSON object, or rejects with an error whose message begins with a code: `permission:` (not granted), `invalid:` (bad parameters), `unknown:` (no such method), `failed:` (it could not be done).
 
-Before the page's own scripts run, RollRook sets `window.__rollrook = { protocol, pluginId, pluginVersion, appVersion, viewId, slot, instanceId, theme, features, group }` and a `<style id="rollrook-theme">` on `:root` with the theme's CSS variables, which it rewrites when the theme changes. `group` is `{ id, name }`, the window group a sidebar view shows in as a tab, and `null` everywhere else; an older RollRook sends no `group`, which means `null`. `features` lists what this RollRook can do that came after protocol 1's first calls, so a page can tell before calling: `raven.pictures`, `files.bytes`, `browser`, `models`, `calendar.events`, `people.add`, `stage.focus`, `apps`, `audio.activity`, `files.pick` and `view.group`, the last for `group` and the `view.group` event (an older RollRook lists fewer, or has no `features`). It delivers events by calling `window.__rollrookEvent(name, payload)`, which the SDK defines as it loads; RollRook sends no event before the page has loaded.
+Before the page's own scripts run, RollRook sets `window.__rollrook = { protocol, pluginId, pluginVersion, appVersion, viewId, slot, instanceId, theme, features, group }` and a `<style id="rollrook-theme">` on `:root` with the theme's CSS variables, which it rewrites when the theme changes. `group` is `{ id, name }`, the window group a sidebar view shows in as a tab, and `null` everywhere else; an older RollRook sends no `group`, which means `null`. `features` lists what this RollRook can do that came after protocol 1's first calls, so a page can tell before calling: `raven.pictures`, `files.bytes`, `browser`, `models`, `calendar.events`, `people.add`, `stage.focus`, `apps`, `audio.activity`, `files.pick`, `view.group`, the last for `group` and the `view.group` event, and `mentions`, for `mentions.publish` (an older RollRook lists fewer, or has no `features`). It delivers events by calling `window.__rollrookEvent(name, payload)`, which the SDK defines as it loads; RollRook sends no event before the page has loaded.
 
 ### Methods
 
@@ -151,6 +159,7 @@ Before the page's own scripts run, RollRook sets `window.__rollrook = { protocol
 | `system.searchCities` | `{ query }` | `{ cities: [{ name, timeZoneId }] }`: the Mac's time zones and Apple Maps' places, up to 8 | |
 | `plugin.broadcast` | `{ message }` (any JSON), to the plugin's other instances | `{}` | |
 | `calendar.publish` | `{ items }`, as under Calendar items | `{}` | `contributes.calendar` |
+| `mentions.publish` | `{ items }`, as under Mention items | `{}` | `contributes.mentions` |
 | `raven.ask` | `{ prompt, conversationId? }` | `{ conversationId }` | `raven` |
 | `raven.answer` | `{ conversationId }` | `{ isRunning, answer }`, `answer` `""` before any | `raven` |
 | `raven.open` | `{ conversationId }` | `{}` | `raven` |
