@@ -94,6 +94,11 @@ describe("ManifestValidator", () => {
         expect(errors_of({ ...VALID, permissions: ["stage:focus", "stage:window-titles", "apps:list", "audio:activity"] })).toEqual([]);
     });
 
+    it("accepts reading the window groups", () => {
+        expect(errors_of({ ...VALID, permissions: ["groups.read"] })).toEqual([]);
+        expect(errors_of({ ...VALID, permissions: ["groups.write"] })).toEqual(["permissions"]);
+    });
+
     it("refuses a stage permission RollRook does not know", () => {
         expect(errors_of({ ...VALID, permissions: ["stage:windows"] })).toEqual(["permissions"]);
     });

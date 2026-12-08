@@ -141,6 +141,7 @@ export class ManifestValidator {
         "stage:window-titles",
         "apps:list",
         "audio:activity",
+        "groups.read",
     ];
 
     /** The kinds of local models a `models:<kind>` permission may name; RollRook refuses others. */
@@ -280,7 +281,7 @@ export class ManifestValidator {
      * Whether a permission is one RollRook knows.
      *
      * @param permission - the permission as written in the manifest
-     * @returns true for `raven`, `agents.read`, `audio`, `video`, `people.read`, `people.write`, `calendar.read`, `browser`, `stage:focus`, `stage:window-titles`, `apps:list`, `audio:activity`, `models:<kind>` of a known kind, `net:*` and a well-formed `net:<host>` with a dot in its host
+     * @returns true for `raven`, `agents.read`, `audio`, `video`, `people.read`, `people.write`, `calendar.read`, `browser`, `stage:focus`, `stage:window-titles`, `apps:list`, `audio:activity`, `groups.read`, `models:<kind>` of a known kind, `net:*` and a well-formed `net:<host>` with a dot in its host
      */
     static is_known_permission(permission: string): boolean {
         if (
@@ -924,7 +925,7 @@ export class ManifestValidator {
             } else if (ManifestValidator.LIST_DEFAULT_PERMISSIONS.includes(permission)) {
                 this.error("permissions", `${permission} is granted to every plugin; remove it, RollRook refuses permissions it does not know`);
             } else if (!ManifestValidator.is_known_permission(permission)) {
-                const known = "raven, agents.read, audio, audio:activity, video, people.read, people.write, calendar.read, browser, stage:focus, stage:window-titles, apps:list, models:<kind>, net:<host>, net:*";
+                const known = "raven, agents.read, audio, audio:activity, video, people.read, people.write, calendar.read, browser, stage:focus, stage:window-titles, apps:list, groups.read, models:<kind>, net:<host>, net:*";
                 const detail = permission.startsWith(ManifestValidator.MODELS_PREFIX)
                     ? `${permission} names no kind of model RollRook knows (${ManifestValidator.LIST_MODEL_KINDS.join(", ")})`
                     : `${permission} is not a known permission (${known})`;
