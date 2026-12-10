@@ -112,6 +112,7 @@ Every plugin may use `context`, `storage`, `files`, `settings`, `ui`, `system` a
 | `apps:list` | `apps.list`: the apps installed on the Mac |
 | `audio:activity` | `audio.activity` and its event: which apps produce sound, without the rest of the mixer (`audio` grants it too) |
 | `groups.read` | `groups.list` and `groups.changed`: the window groups and their names; a dock or footbar view's stage group; the group in a tool's context; needed by `contributes.groupStats` and `groupTicker` |
+| `camera` | `navigator.mediaDevices.getUserMedia({ video: true })` from the page itself (not a frame inside it): the Mac's camera, while the plugin has it on; never the microphone |
 | `models:<kind>` | the `models` calls and events for that kind of RollRook's local models (below): `models:speech-to-text`, `models:llm` |
 | `net:<host>` | that host over https and wss, from the page (fetch, WebSocket, images, media, fonts, styles, frames) and through `net.fetch`; `net:*.example.com` takes its subdomains, not `example.com` itself |
 | `net:*` | every site; the user sees it as reaching any website, so ask for named hosts when you can |

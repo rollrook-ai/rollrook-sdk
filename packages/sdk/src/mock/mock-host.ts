@@ -156,6 +156,9 @@ export class MockHost {
     /** The prefix of a local model kind's permission. */
     static readonly MODELS_PREFIX = "models:";
 
+    /** The permission that gives a page the camera. */
+    static readonly CAMERA_PERMISSION = "camera";
+
     /** The prefix of a file's text that holds bytes, base64, rather than text. */
     static readonly BYTES_MARKER = "\u0000rollrook-bytes:";
 
@@ -202,6 +205,8 @@ export class MockHost {
     private readonly is_mentions_declared: boolean;
     private readonly is_group_stats_declared: boolean;
     private readonly is_group_ticker_declared: boolean;
+
+    private native_get_user_media: MediaDevices["getUserMedia"] | undefined = undefined;
 
     private constructor(options: MockHostOptions) {
         const manifest = Wire.is_record(options.manifest) ? options.manifest : {};
@@ -308,6 +313,7 @@ export class MockHost {
         this.background_frame = undefined;
         this.channel?.close();
         window.removeEventListener("message", this.on_window_message);
+        this.ungate_camera();
         this.toolbar?.remove();
         document.getElementById(MockHost.THEME_STYLE_ID)?.remove();
         Reflect.deleteProperty(globalThis, "webkit");
@@ -750,10 +756,41 @@ export class MockHost {
             this.channel.onmessage = (event: MessageEvent) => this.receive_channel_message(event.data);
         }
         window.addEventListener("message", this.on_window_message);
+        this.gate_camera();
         if (this.set_permissions === undefined || this.set_permissions.has("agents.read")) {
             this.repeat(() => this.refresh_usage(), MockHost.USAGE_INTERVAL_MS);
         }
         this.start_background();
+    }
+
+    /**
+     * Answer `getUserMedia` as RollRook does: the camera alone, for a plugin
+     * granted `camera`, from the page itself; never the microphone.
+     */
+    private gate_camera(): void {
+        const devices = typeof navigator === "undefined" ? undefined : navigator.mediaDevices;
+        if (devices === undefined || typeof devices.getUserMedia !== "function") {
+            return;
+        }
+        const native = devices.getUserMedia.bind(devices);
+        this.native_get_user_media = native;
+        devices.getUserMedia = (constraints?: MediaStreamConstraints): Promise<MediaStream> => {
+            const is_audio = constraints?.audio !== undefined && constraints.audio !== false;
+            if (!this.is_granted(MockHost.CAMERA_PERMISSION) || is_audio) {
+                return Promise.reject(new DOMException(
+                    is_audio ? "RollRook never gives a plugin the microphone" : "the camera needs the camera permission",
+                    "NotAllowedError",
+                ));
+            }
+            return native(constraints);
+        };
+    }
+
+    private ungate_camera(): void {
+        if (this.native_get_user_media !== undefined) {
+            navigator.mediaDevices.getUserMedia = this.native_get_user_media;
+            this.native_get_user_media = undefined;
+        }
     }
 
     private start_background(): void {

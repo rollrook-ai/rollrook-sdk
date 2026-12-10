@@ -94,6 +94,11 @@ describe("ManifestValidator", () => {
         expect(errors_of({ ...VALID, permissions: ["stage:focus", "stage:window-titles", "apps:list", "audio:activity"] })).toEqual([]);
     });
 
+    it("accepts the camera", () => {
+        expect(errors_of({ ...VALID, permissions: ["camera"] })).toEqual([]);
+        expect(errors_of({ ...VALID, permissions: ["microphone"] })).toEqual(["permissions"]);
+    });
+
     it("accepts reading the window groups", () => {
         expect(errors_of({ ...VALID, permissions: ["groups.read"] })).toEqual([]);
         expect(errors_of({ ...VALID, permissions: ["groups.write"] })).toEqual(["permissions"]);

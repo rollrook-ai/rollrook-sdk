@@ -60,6 +60,7 @@ Required: `id`, `name`, `version`, and `views` or `main`. Everything else is opt
   - `apps:list`: list the apps installed on the Mac (`apps.list`);
   - `audio:activity`: know which apps produce sound (`audio.activity`), without the rest of the mixer; `audio` grants it too;
   - `groups.read`: see the window groups and their names (`groups.list`, `groups.changed`), the group a dock or footbar view's stage shows, and the group an assistant tool's request came from; shown as "See your window groups and their names". `contributes.groupStats` and `contributes.groupTicker` need it too (below, under Window groups);
+  - `camera`: capture the Mac's camera with `navigator.mediaDevices.getUserMedia({ video: true })`, shown as "Use your camera while you turn it on in the plugin". RollRook grants it to the page's main frame alone, never to a frame inside it, and never grants the microphone; macOS asks the user once whether RollRook may use the camera. Stop every track of the stream when the camera is turned off, so the camera's light goes out;
   - `models:<kind>`: use RollRook's local models of a kind (`models:speech-to-text`, `models:llm`), below under Local models;
   - `net:<host>`: reach that host over https and secure websockets, from the page itself (fetch, WebSocket, pictures, media, fonts, styles, frames) and through `net.fetch`; `net:*.<domain>` takes the domain's subdomains, not the domain itself; `net:*` takes every site, and is shown to the user as reaching any website.
 

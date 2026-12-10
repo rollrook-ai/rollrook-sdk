@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.11.0
+
+- The `camera` permission: the plugin's page may capture the Mac's camera with `navigator.mediaDevices.getUserMedia({ video: true })`, from its main frame and without the microphone. The CLI accepts it in a manifest, and the mock host refuses `getUserMedia` without it, and refuses the microphone always, as RollRook does. It needs a RollRook that knows the permission; an older one refuses the install.
+
 ## 0.10.0
 
 - `SegmentDisplay` no longer blinks: the `is_blinking` option, `SegmentDisplay.blink_delay_ms`, `BLINK_PERIOD_MS` and the `is-blinking` class and its keyframes are gone, and colons are drawn lit and steady with the other segments. Drop `is_blinking` from your options.
